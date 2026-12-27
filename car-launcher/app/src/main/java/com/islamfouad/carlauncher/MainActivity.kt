@@ -567,7 +567,8 @@ class MainActivity : Activity() {
         val gold = 0xfff6c52f.toInt(); val green = 0xff0b3527.toInt()
         gravity = Gravity.CENTER
         background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(0xff0f5a43.toInt(), 0xff0b4533.toInt(), 0xff07301f.toInt())).apply { cornerRadius = 16 * k }
+            if (wallpaper == null) intArrayOf(0xff0f5a43.toInt(), 0xff0b4533.toInt(), 0xff07301f.toInt())
+            else intArrayOf(0x800b4533.toInt(), 0x99083a2a.toInt(), 0xcc052418.toInt())).apply { cornerRadius = 16 * k }
         addView(ImageView(context).apply {
             setImageResource(R.drawable.ic_quran)
             imageTintList = states(gold, gold)

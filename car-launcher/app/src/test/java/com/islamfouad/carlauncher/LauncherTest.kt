@@ -196,7 +196,9 @@ class LauncherTest {
             prefs.edit().putString("wall", id).putInt("mode", mode).commit()
             val a = start()
             a.shot("wall_$id")
-            if (id == "makkah_night") { a.tap("الصلاة"); a.shot("wall_prayer") }
+            if (mode == 0) for ((tab, name) in listOf("الصلاة" to "prayer", "الإذاعة" to "radio", "التطبيقات" to "apps")) {
+                a.tap(tab); a.shot("wall_${id}_$name")
+            }
             controller.pause().stop().destroy()
         }
     }
