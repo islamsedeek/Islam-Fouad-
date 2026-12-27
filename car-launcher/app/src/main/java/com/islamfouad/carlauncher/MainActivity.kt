@@ -70,6 +70,7 @@ class MainActivity : Activity() {
         override fun onProviderEnabled(source: String) {}
         override fun onProviderDisabled(source: String) {}
     }
+    private val autoRadio by lazy { AutoRadio(applicationContext, prefs) }
     private val media by lazy { Media(this) { showMedia() } }
     private val wallpaperFile by lazy { File(filesDir, "wallpaper.jpg") }
 
@@ -125,6 +126,7 @@ class MainActivity : Activity() {
             addAction(Intent.ACTION_PACKAGE_CHANGED)
             addDataScheme("package")
         })
+        autoRadio.start()
         reloadApps()
     }
 
@@ -142,6 +144,7 @@ class MainActivity : Activity() {
         build() // the radio may have changed while another app was open
         root.post(second)
         followGps()
+        autoRadio.check()
     }
 
     override fun onStop() {
@@ -155,6 +158,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         unregisterReceiver(packageReceiver)
+        autoRadio.stop()
         super.onDestroy()
     }
 
@@ -595,17 +599,30 @@ class MainActivity : Activity() {
             tap { toggleRadio() }
         }, size(-2, px(80)))
         space(14)
-        addView(text(if (RadioService.state == RadioState.FAILED) "الإذاعة مش شغّالة. اتأكد من النت أو غيّر رابط البث" else "محتاجة إنترنت في العربية",
+        addView(text(when {
+            RadioService.state == RadioState.FAILED -> "الإذاعة مش شغّالة. اتأكد من النت أو غيّر رابط البث"
+            autoRadio.enabled -> "هتشتغل لوحدها من المشوار الجاي أول ما النت يوصل"
+            else -> "محتاجة إنترنت في العربية"
+        },
             21, color = 0xffd5e5dc.toInt()), wrap())
         space(6)
-        addView(text("تغيير رابط البث", 21, R.font.cairo_bold, gold).apply {
-            isDuplicateParentStateEnabled = false
+        addView(row().apply {
             gravity = Gravity.CENTER
-            background = Card(Color.TRANSPARENT, gold, 999f)
-            setPadding(px(24), 0, px(24), 0)
-            setTextColor(states(gold, green))
-            tap { askStation() }
-        }, size(-2, px(52)))
+            fun link(s: String, action: () -> Unit) = addView(text(s, 21, R.font.cairo_bold, gold).apply {
+                isDuplicateParentStateEnabled = false
+                gravity = Gravity.CENTER
+                background = Card(0x9904281d.toInt(), gold, 999f)
+                setPadding(px(28), 0, px(28), 0)
+                setTextColor(states(gold, green))
+                tap(action)
+            }, size(-2, px(56)))
+            link(if (autoRadio.enabled) "تشتغل لوحدها مع العربية ✓" else "تشغيل تلقائي مع العربية") {
+                autoRadio.enabled = !autoRadio.enabled
+                build()
+            }
+            space(14)
+            link("تغيير رابط البث") { askStation() }
+        }, size(MATCH_PARENT, -2))
     }
 
     private fun askStation() {

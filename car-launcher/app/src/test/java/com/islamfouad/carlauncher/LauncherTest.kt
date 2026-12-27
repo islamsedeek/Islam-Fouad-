@@ -238,6 +238,51 @@ class LauncherTest {
         assertEquals(RadioService::class.java.name, shadowOf(a).nextStartedService.component!!.className)
     }
 
+    private fun boot(n: Int) = android.provider.Settings.Global.putInt(
+        context.contentResolver, android.provider.Settings.Global.BOOT_COUNT, n)
+    private fun callbacks() = shadowOf(context.getSystemService(android.net.ConnectivityManager::class.java)).networkCallbacks
+    private fun radioStarted() = generateSequence { shadowOf(context).nextStartedService }
+        .any { it.component!!.className == RadioService::class.java.name }
+    private fun goOnline() {
+        callbacks().toList().forEach { it.onAvailable(org.robolectric.shadows.ShadowNetwork.newInstance(1)) }
+        settle()
+    }
+
+    @Test fun radioStartsOncePerTripWhenOnline() {
+        boot(1)
+        val a = start()
+        a.tap("الإذاعة")
+        a.tap("تشغيل تلقائي مع العربية")
+        a.shot("radio_auto")
+        assertEquals(0, callbacks().size) // not in the middle of this trip
+        controller.pause().stop().destroy()
+
+        boot(2)
+        start()
+        assertEquals(1, callbacks().size)
+        assertEquals(false, radioStarted()) // still offline
+        goOnline()
+        assertEquals(true, radioStarted())
+        controller.pause().stop().destroy()
+
+        start() // the unit closed the launcher during the same trip
+        assertEquals(0, callbacks().size)
+    }
+
+    @Test fun radioStaysOffUnlessAskedFor() {
+        boot(5)
+        start()
+        assertEquals(0, callbacks().size)
+    }
+
+    @Test fun newTrip() {
+        val min = 60_000L
+        assertEquals(true, isNewTrip(1, 2, 0, 0, 0))
+        assertEquals(true, isNewTrip(1, 1, 0, 10 * min, 0)) // slept while parked
+        assertEquals(true, isNewTrip(1, 1, 0, 0, 10 * min)) // screen off, no deep sleep
+        assertEquals(false, isNewTrip(1, 1, 5 * min, 5 * min, 5_000)) // screen turned off for a moment
+    }
+
     private fun at(s: String, zone: String = "Asia/Riyadh"): java.util.Calendar {
         val tz = java.util.TimeZone.getTimeZone(zone)
         return java.util.Calendar.getInstance(tz).apply {

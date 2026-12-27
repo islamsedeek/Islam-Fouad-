@@ -4,7 +4,7 @@ An Arabic home screen for a car head unit running Android 8 or newer, in the vis
 
 - **الرئيسية:** clock, music controls, six prayer times and eight large buttons. Hold a button to choose another app for it.
 - **الصلاة:** prayer times, worked out on the unit without internet. Al-Ahsa is the default; pick another city or use GPS. Umm al-Qura in Saudi Arabia, the Survey Authority method in Egypt, Muslim World League elsewhere. Each time can be corrected by the minute.
-- **الإذاعة:** Quran radio from Cairo. Needs internet. The stream link can be changed on the page.
+- **الإذاعة:** Quran radio from Cairo. Needs internet. It can start by itself once per trip, and the stream link can be changed on the page.
 - **التطبيقات:** every installed app. Hold one for its details or to uninstall it.
 - **المظهر:** five colours, three shapes, day and night, and a wallpaper for each tab: nine photos of Makkah, Madinah and Cairo (`WALLPAPERS.md`) or your own.
 
