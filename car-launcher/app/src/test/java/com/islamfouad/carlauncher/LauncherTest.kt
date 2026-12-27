@@ -272,6 +272,8 @@ class LauncherTest {
             assertEquals("السيرفر رد بخطأ 503", RadioService.problem)
             assertEquals(RadioState.CONNECTING, RadioService.state) // it keeps trying
             val a = start()
+            assertNotNull(a.label("جاري الاتصال: إذاعة القرآن الكريم"))
+            a.shot("home_radio")
             a.tap("الإذاعة"); a.shot("radio_problem")
         } finally {
             service.destroy()
@@ -369,6 +371,15 @@ class LauncherTest {
         val before = pr.times(at("2026-12-27 12:00"))
         pr.shift(3, -2)
         assertEquals(before[3] - 2, pr.times(at("2026-12-27 12:00"))[3])
+    }
+
+    @Test fun wordsTheOwnerDoesNotWantNeverShow() {
+        val a = start()
+        for (tab in listOf("الرئيسية", "الصلاة", "الإذاعة", "التطبيقات", "المظهر")) {
+            a.tap(tab)
+            val seen = views(a.content()).map { "${(it as? TextView)?.text} ${it.contentDescription}" }.joinToString(" ")
+            for (word in listOf("موسيق", "أغني", "اغني", "أغان")) assertEquals("$tab: $word", false, word in seen)
+        }
     }
 
     @Test fun digits() = assertEquals("٣:١٥", arabicDigits("3:15"))

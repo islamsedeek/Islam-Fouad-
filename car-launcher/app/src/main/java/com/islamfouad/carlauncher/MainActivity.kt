@@ -100,6 +100,7 @@ class MainActivity : Activity() {
     private var artist: TextView? = null
     private var cover: ImageView? = null
     private var playButton: ImageView? = null
+    private val skipButtons = mutableListOf<View>()
 
     private val timeReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
@@ -267,6 +268,7 @@ class MainActivity : Activity() {
             View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0
         clock = null; half = null; date = null; hijri = null; countdown = null
         song = null; artist = null; cover = null; playButton = null
+        skipButtons.clear()
 
         root.removeAllViews()
         root.background = ColorDrawable(p.bg)
@@ -375,15 +377,18 @@ class MainActivity : Activity() {
                     isDuplicateParentStateEnabled = false
                     setPadding(px(d * .27f), px(d * .27f), px(d * .27f), px(d * .27f))
                     background = Card(if (main) p.accent else p.bg, if (main) p.muted else p.accent, 999f)
-                    tap { media.press(key); postDelayed({ showMedia() }, 400) }
+                    tap {
+                        if (main && RadioService.on) toggleRadio() else media.press(key)
+                        postDelayed({ showMedia() }, 400)
+                    }
                     layoutParams = size(px(d), px(d))
                 }
-                addView(button(R.drawable.ic_prev, 68, false, KeyEvent.KEYCODE_MEDIA_PREVIOUS).apply { contentDescription = "السابق" })
+                addView(button(R.drawable.ic_prev, 68, false, KeyEvent.KEYCODE_MEDIA_PREVIOUS).apply { contentDescription = "السابق"; skipButtons += this })
                 space(26)
                 playButton = button(R.drawable.ic_play, 82, true, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
                 addView(playButton)
                 space(26)
-                addView(button(R.drawable.ic_next, 68, false, KeyEvent.KEYCODE_MEDIA_NEXT).apply { contentDescription = "التالي" })
+                addView(button(R.drawable.ic_next, 68, false, KeyEvent.KEYCODE_MEDIA_NEXT).apply { contentDescription = "التالي"; skipButtons += this })
             }, size(MATCH_PARENT, -2))
         }, size(0, MATCH_PARENT, 1f))
     }
@@ -717,7 +722,7 @@ class MainActivity : Activity() {
             option("صور التبويبات", false) { wallTab = ALL_TABS; wallScroll = 0; open(WALLS) }
             head("الجهاز")
             option("الشاشة الرئيسية الافتراضية", false) { go(Intent(Settings.ACTION_HOME_SETTINGS)) }
-            option("إظهار اسم الأغنية", media.allowed) { askMediaAccess() }
+            option("إظهار اسم المقطع", media.allowed) { askMediaAccess() }
             option("إعدادات أندرويد", false) { go(Intent(Settings.ACTION_SETTINGS)) }
         }
     }
@@ -875,9 +880,16 @@ class MainActivity : Activity() {
 
     private fun showMedia() {
         val title = song ?: return
-        title.text = media.title ?: if (media.playing) "شغّال دلوقتي" else "مفيش حاجة شغّالة"
-        artist?.text = media.artist ?: if (media.allowed) "" else "لإظهار اسم الأغنية: المظهر ← إظهار اسم الأغنية"
-        val art = media.art
+        val radio = RadioService.on // known without any permission, unlike other players
+        title.text = when {
+            RadioService.state == RadioState.CONNECTING -> "جاري الاتصال: $STATION"
+            radio -> "شغّال دلوقتي: $STATION"
+            else -> media.title ?: if (media.playing) "شغّال دلوقتي" else "مفيش حاجة شغّالة"
+        }
+        artist?.text = if (radio) "من القاهرة"
+            else media.artist ?: if (media.allowed) "" else "لإظهار اسم المقطع: المظهر ← إظهار اسم المقطع"
+        skipButtons.forEach { it.visibility = if (radio) View.INVISIBLE else View.VISIBLE } // a live station has no next
+        val art = if (radio) null else media.art
         cover?.apply {
             if (art != null) {
                 scaleType = ImageView.ScaleType.CENTER_CROP
@@ -886,14 +898,15 @@ class MainActivity : Activity() {
                 setImageDrawable(BitmapDrawable(resources, art))
             } else {
                 scaleType = ImageView.ScaleType.FIT_CENTER
-                setImageResource(R.drawable.ic_music)
-                imageTintList = states(p.muted, p.muted)
+                setImageResource(R.drawable.ic_quran)
+                val tint = p.accentOnPanel()
+                imageTintList = states(tint, tint)
                 setPadding(px(42), px(42), px(42), px(42))
             }
         }
         playButton?.apply {
-            setImageResource(if (media.playing) R.drawable.ic_pause else R.drawable.ic_play)
-            contentDescription = if (media.playing) "إيقاف مؤقت" else "تشغيل"
+            setImageResource(if (radio || media.playing) R.drawable.ic_pause else R.drawable.ic_play)
+            contentDescription = if (radio || media.playing) "إيقاف مؤقت" else "تشغيل"
         }
     }
 }

@@ -21,7 +21,7 @@ val SLOTS = listOf(
     Slot("maps", "الخرائط", R.drawable.ic_map, listOf("com.google.android.apps.maps", "com.waze"), listOf("خرائط", "maps")),
     Slot("phone", "الهاتف", R.drawable.ic_phone, words = listOf("هاتف", "بلوتوث", "phone", "bluetooth", "bt")),
     Slot("radio", "الراديو", R.drawable.ic_radio, words = listOf("راديو", "المذياع", "radio", "fm")),
-    Slot("music", "الموسيقى", R.drawable.ic_music, listOf("com.spotify.music"), listOf("موسيقى", "الموسيقى", "music")),
+    Slot("music", "الصوتيات", R.drawable.ic_audio, listOf("com.spotify.music"), listOf("موسيقى", "الموسيقى", "music")),
     Slot("youtube", "يوتيوب", R.drawable.ic_video, listOf("com.google.android.youtube"), listOf("يوتيوب", "youtube")),
     Slot("tv", "التلفاز", R.drawable.ic_tv, words = listOf("التلفاز", "telfaz")),
     Slot("free1", null, R.drawable.ic_add),
