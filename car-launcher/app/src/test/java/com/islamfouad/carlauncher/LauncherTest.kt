@@ -38,7 +38,7 @@ class LauncherTest {
     @Before
     fun installApps() {
         java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Asia/Riyadh"))
-        prefs.edit().putString("wall", NO_PHOTO).commit()
+        walls(NO_PHOTO)
         install("com.google.android.apps.maps", "خرائط Google")
         install("com.unit.bt", "بلوتوث")
         install("com.unit.radio", "Radio")
@@ -47,6 +47,8 @@ class LauncherTest {
         install("com.waze", "Waze")
         for (i in 1..20) install("com.example.app$i", "تطبيق $i")
     }
+
+    private fun walls(id: String) = Look(prefs).run { TAB_WALLS.indices.forEach { setWall(it, id) } }
 
     private fun install(pkg: String, name: String) {
         val pm = shadowOf(context.packageManager)
@@ -162,38 +164,55 @@ class LauncherTest {
             shader = android.graphics.LinearGradient(0f, 0f, 1280f, 720f, 0xff2266cc.toInt(), 0xffdd6622.toInt(), android.graphics.Shader.TileMode.CLAMP)
         })
         File(context.filesDir, "wallpaper.jpg").outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 90, it) }
-        prefs.edit().putString("wall", OWN_PHOTO).commit()
+        walls(OWN_PHOTO)
         start().shot("home_wallpaper")
     }
 
-    @Test fun builtInWallpaperIsChosenAndRemoved() {
+    private fun chosen() = Look(prefs).run { TAB_WALLS.indices.map(::wall) }
+
+    @Test fun eachTabHasItsOwnPicture() {
+        Look(prefs).resetWalls()
         val a = start()
-        a.tap("المظهر"); a.tap("الحرمين ومساجد القاهرة")
-        a.shot("walls")
-        a.tap("القبة الخضراء")
-        assertEquals("madinah_dome", prefs.getString("wall", null))
+        a.shot("each_home")
+        for ((tab, name) in listOf("الصلاة" to "prayer", "الإذاعة" to "radio", "التطبيقات" to "apps", "المظهر" to "look")) {
+            a.tap(tab); a.shot("each_$name")
+        }
+        a.tap("صور التبويبات")
+        a.shot("each_walls")
+        // The page has two "الصلاة": the tab at the top and the choice below it.
+        var v: View = views(a.content()).filterIsInstance<TextView>().last { it.text.toString() == "الصلاة" }
+        while (!v.isClickable) v = v.parent as View
+        v.performClick(); settle()
+        a.tap("مسجد محمد علي")
+        a.shot("each_walls_prayer")
+        assertEquals(TAB_WALLS.toMutableList().also { it[1] = "cairo_ali" }, chosen())
+        a.tap("كل التبويبات"); a.tap("القبة الخضراء")
+        assertEquals(List(5) { "madinah_dome" }, chosen())
+        a.tap("من غير صورة")
+        assertEquals(List(5) { NO_PHOTO }, chosen())
+        a.tap("التوزيع الأصلي")
+        assertEquals(TAB_WALLS, chosen())
         a.onBackPressed(); settle()
         assertNotNull(a.label("الألوان"))
-        a.shot("look_wall")
-        a.tap("من غير صورة")
-        assertEquals(NO_PHOTO, prefs.getString("wall", null))
-        assertNull(a.label("من غير صورة"))
     }
 
-    @Test fun firstStartShowsMakkahButKeepsAnOwnPhoto() {
-        prefs.edit().remove("wall").commit()
-        start()
-        assertEquals("makkah_night", prefs.getString("wall", null))
-        controller.pause().stop().destroy()
-        prefs.edit().remove("wall").commit() // as after an update from 1.0, which had no such setting
-        File(context.filesDir, "wallpaper.jpg").writeBytes(ByteArray(1))
-        start()
-        assertEquals(OWN_PHOTO, prefs.getString("wall", null))
+    @Test fun updateKeepsOwnPhotoOrNoPhoto() {
+        fun after(old: String?, photo: Boolean): List<String> {
+            Look(prefs).resetWalls()
+            prefs.edit().putString("wall", old).commit()
+            Look(prefs).moveOldWall(photo)
+            return chosen()
+        }
+        assertEquals(List(5) { OWN_PHOTO }, after(null, true)) // 1.0 had no setting, only the file
+        assertEquals(List(5) { OWN_PHOTO }, after(OWN_PHOTO, true))
+        assertEquals(List(5) { NO_PHOTO }, after(NO_PHOTO, false))
+        assertEquals(TAB_WALLS, after("makkah_night", false))
+        assertEquals(TAB_WALLS, after(null, false))
     }
 
     @Test fun builtInWallpapersDraw() {
         for ((id, mode) in listOf("makkah_night" to 0, "madinah_dome" to 0, "cairo_hassan" to 0, "madinah_court" to 1, "makkah_clock" to 0)) {
-            prefs.edit().putString("wall", id).putInt("mode", mode).commit()
+            walls(id); prefs.edit().putInt("mode", mode).commit()
             val a = start()
             a.shot("wall_$id")
             if (mode == 0) for ((tab, name) in listOf("الصلاة" to "prayer", "الإذاعة" to "radio", "التطبيقات" to "apps")) {

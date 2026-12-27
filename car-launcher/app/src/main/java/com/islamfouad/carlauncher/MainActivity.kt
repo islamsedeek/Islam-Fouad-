@@ -23,6 +23,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.text.TextUtils
 import android.text.format.DateFormat
+import android.util.LruCache
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -51,6 +52,8 @@ private const val RADIO = 2
 private const val APPS = 3
 private const val LOOK = 4
 private const val WALLS = 5
+private val TABS = listOf("الرئيسية", "الصلاة", "الإذاعة", "التطبيقات", "المظهر")
+private const val ALL_TABS = -1
 
 fun arabicDigits(s: String) = s.map { if (it in '0'..'9') '٠' + (it - '0') else it }.joinToString("")
 
@@ -77,6 +80,8 @@ class MainActivity : Activity() {
     private var page = HOME
     private var picking: Slot? = null
     private var wallpaper: Bitmap? = null
+    private var wallTab = ALL_TABS // the tab whose picture is being chosen
+    private var wallScroll = 0
 
     private var clock: TextView? = null
     private var half: TextView? = null
@@ -107,8 +112,7 @@ class MainActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         p = look.palette(hour())
-        if (!prefs.contains("wall")) look.wall = if (wallpaperFile.exists()) OWN_PHOTO else WALLPAPERS[0].id
-        loadWallpaper()
+        look.moveOldWall(wallpaperFile.exists())
         root = FrameLayout(this).apply { layoutDirection = View.LAYOUT_DIRECTION_RTL }
         setContentView(root)
         // The unit's own bars change the free space, so measure it instead of trusting the resolution.
@@ -251,6 +255,7 @@ class MainActivity : Activity() {
     private fun build() {
         if (root.width == 0 || root.height == 0) return
         k = minOf(root.width / 1280f, root.height / 640f)
+        wallpaper = picture(look.wall(if (page != WALLS) page else if (wallTab == ALL_TABS) LOOK else wallTab))
         p = look.palette(hour()).let { if (wallpaper == null) it else onPhoto(it) }
         window.statusBarColor = p.bg
         window.navigationBarColor = p.bg
@@ -280,7 +285,7 @@ class MainActivity : Activity() {
     }
 
     private fun tabs() = row().apply {
-        listOf("الرئيسية", "الصلاة", "الإذاعة", "التطبيقات", "المظهر").forEachIndexed { i, name ->
+        TABS.forEachIndexed { i, name ->
             val on = (if (page == WALLS) LOOK else page) == i && picking == null
             addView(text(name, 25, R.font.cairo_bold, if (on) p.on else p.text).apply {
                 isDuplicateParentStateEnabled = false
@@ -690,14 +695,7 @@ class MainActivity : Activity() {
         space(16)
         part(1f) {
             head("الخلفية")
-            option("الحرمين ومساجد القاهرة", WALLPAPERS.any { it.id == look.wall }) { open(WALLS) }
-            option("صورة من عندي", look.wall == OWN_PHOTO) { pickWallpaper() }
-            if (wallpaper != null) option("من غير صورة", false) {
-                look.wall = NO_PHOTO
-                wallpaperFile.delete()
-                loadWallpaper()
-                build()
-            }
+            option("صور التبويبات", false) { wallTab = ALL_TABS; wallScroll = 0; open(WALLS) }
             head("الجهاز")
             option("الشاشة الرئيسية الافتراضية", false) { go(Intent(Settings.ACTION_HOME_SETTINGS)) }
             option("إظهار اسم الأغنية", media.allowed) { askMediaAccess() }
@@ -705,47 +703,76 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun loadWallpaper() {
-        val own = look.wall == OWN_PHOTO
-        val built = WALLPAPERS.firstOrNull { it.id == look.wall }
-        wallpaper = when {
-            own && wallpaperFile.exists() -> BitmapFactory.decodeFile(wallpaperFile.path)
-            built != null -> BitmapFactory.decodeResource(resources, built.image)
-            else -> null
-        }
+    /** The last few pictures, so moving between tabs does not decode them each time. */
+    private val pictures = LruCache<String, Bitmap>(3)
+
+    private fun picture(id: String): Bitmap? = pictures.get(id) ?: when (id) {
+        NO_PHOTO -> null
+        OWN_PHOTO -> BitmapFactory.decodeFile(wallpaperFile.path)
+        else -> WALLPAPERS.firstOrNull { it.id == id }?.let { BitmapFactory.decodeResource(resources, it.image) }
+    }?.also { pictures.put(id, it) }
+
+    private fun setWall(id: String) {
+        if (wallTab == ALL_TABS) TABS.indices.forEach { look.setWall(it, id) } else look.setWall(wallTab, id)
+        build()
     }
 
-    private fun wallsPage() = ScrollView(this).apply {
-        isVerticalScrollBarEnabled = false
-        addView(column().apply {
-            WALLPAPERS.chunked(3).forEach { three ->
-                addView(row().apply {
-                    three.forEachIndexed { i, w ->
-                        if (i > 0) space(14)
-                        addView(wallTile(w), size(0, MATCH_PARENT, 1f))
-                    }
-                    repeat(3 - three.size) { space(14); addView(View(context), size(0, 1, 1f)) }
-                }, size(MATCH_PARENT, px(262)).apply { bottomMargin = px(14) })
+    private fun wallsPage() = column().apply {
+        addView(row().apply {
+            (listOf(ALL_TABS to "كل التبويبات") + TABS.mapIndexed { i, n -> i to n }).forEach { (tab, name) ->
+                val on = tab == wallTab
+                addView(text(name, 21, R.font.cairo_bold, if (on) p.on else p.text).apply {
+                    isDuplicateParentStateEnabled = false
+                    gravity = Gravity.CENTER
+                    textAlignment = View.TEXT_ALIGNMENT_GRAVITY
+                    background = Card(if (on) p.accent else glass(p.panel), p.accent, 12 * k)
+                    tap { wallTab = tab; build() }
+                }, size(0, MATCH_PARENT, 1f))
+                space(8)
             }
-        })
+        }, size(MATCH_PARENT, px(54)))
+        space(12)
+        val tiles = WALLPAPERS.map { w -> wallTile(w.name, w.id, w.image) { setWall(w.id) } } + listOf(
+            wallTile("صورة من عندي", OWN_PHOTO, null) { pickWallpaper() },
+            wallTile("من غير صورة", NO_PHOTO, null) { setWall(NO_PHOTO) },
+            wallTile("التوزيع الأصلي", null, null) { look.resetWalls(); build() })
+        addView(ScrollView(context).apply {
+            isVerticalScrollBarEnabled = false
+            addView(column().apply {
+                tiles.chunked(3).forEach { three ->
+                    addView(row().apply {
+                        three.forEachIndexed { i, tile ->
+                            if (i > 0) space(14)
+                            addView(tile, size(0, MATCH_PARENT, 1f))
+                        }
+                    }, size(MATCH_PARENT, px(if (three[0].childCount > 1) 236 else 80)).apply { bottomMargin = px(14) })
+                }
+            })
+            scrollTo(0, wallScroll)
+            post { scrollTo(0, wallScroll) } // stay in place after a choice
+            setOnScrollChangeListener { _, _, y, _, _ -> wallScroll = y }
+        }, size(MATCH_PARENT, 0, 1f))
     }
 
-    private fun wallTile(w: Wallpaper) = column().apply {
-        val on = look.wall == w.id
+    private fun wallTile(name: String, id: String?, image: Int?, action: () -> Unit) = column().apply {
+        val on = id != null && if (wallTab == ALL_TABS) TABS.indices.all { look.wall(it) == id } else look.wall(wallTab) == id
         background = if (on) Card(p.accent, p.accent, 12 * k) else Card(glass(p.panel), p.accent, 12 * k)
-        setPadding(px(6), px(6), px(6), 0)
-        // A quarter-size copy is enough for a thumbnail.
-        val small = BitmapFactory.decodeResource(resources, w.image, BitmapFactory.Options().apply { inSampleSize = 4 })
-        addView(ImageView(context).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            setImageBitmap(small)
-        }, size(MATCH_PARENT, 0, 1f))
-        addView(text(w.name, 21, R.font.cairo_bold, if (on) p.on else p.text).apply {
+        gravity = Gravity.CENTER
+        if (image != null) {
+            setPadding(px(6), px(6), px(6), 0)
+            // A quarter-size copy is enough for a thumbnail.
+            val small = BitmapFactory.decodeResource(resources, image, BitmapFactory.Options().apply { inSampleSize = 4 })
+            addView(ImageView(context).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                setImageBitmap(small)
+            }, size(MATCH_PARENT, 0, 1f))
+        }
+        addView(text(name, 21, R.font.cairo_bold, if (on) p.on else p.text).apply {
             gravity = Gravity.CENTER
             textAlignment = View.TEXT_ALIGNMENT_CENTER
         }, size(MATCH_PARENT, px(46)))
-        contentDescription = w.name
-        tap { look.wall = w.id; loadWallpaper(); build() }
+        contentDescription = name
+        tap(action)
     }
 
     private fun LinearLayout.head(s: String) =
@@ -789,7 +816,7 @@ class MainActivity : Activity() {
             val picture = try { readWallpaper(uri) } catch (e: Exception) { null }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
-                if (picture == null) say("الصورة دي مش بتفتح") else { look.wall = OWN_PHOTO; wallpaper = picture; build() }
+                if (picture == null) say("الصورة دي مش بتفتح") else { pictures.remove(OWN_PHOTO); setWall(OWN_PHOTO) }
             }
         }
     }

@@ -56,10 +56,17 @@ class Look(private val prefs: SharedPreferences) {
         get() = prefs.getInt("mode", 0).coerceIn(MODES.indices)
         set(v) = prefs.edit().putInt("mode", v).apply()
 
-    /** A built-in picture's id, [OWN_PHOTO] or [NO_PHOTO]; null before the first start. */
-    var wall: String?
-        get() = prefs.getString("wall", null)
-        set(v) = prefs.edit().putString("wall", v).apply()
+    /** The picture of one tab: a built-in id, [OWN_PHOTO] or [NO_PHOTO]. */
+    fun wall(tab: Int): String = prefs.getString("wall_$tab", null) ?: TAB_WALLS[tab]
+    fun setWall(tab: Int, id: String) = prefs.edit().putString("wall_$tab", id).apply()
+    fun resetWalls() = prefs.edit().apply { TAB_WALLS.indices.forEach { remove("wall_$it") } }.apply()
+
+    /** Before 1.3 there was one picture for every tab; keep it if it was the user's own, or none. */
+    fun moveOldWall(hasOwnPhoto: Boolean) {
+        val old = prefs.getString("wall", null) ?: if (hasOwnPhoto) OWN_PHOTO else return
+        if (old == OWN_PHOTO || old == NO_PHOTO) TAB_WALLS.indices.forEach { if (!prefs.contains("wall_$it")) setWall(it, old) }
+        prefs.edit().remove("wall").apply()
+    }
 
     fun isDay(hour: Int) = mode == DAY || (mode == AUTO && hour in 6..17)
     fun isLight(hour: Int) = theme == LIGHT_THEME || isDay(hour)
@@ -122,3 +129,6 @@ val WALLPAPERS = listOf(
     Wallpaper("cairo_ali", "مسجد محمد علي", R.drawable.wall_cairo_ali),
     Wallpaper("cairo_sunset", "مآذن القاهرة وقت الغروب", R.drawable.wall_cairo_sunset),
 )
+
+/** The starting picture of each tab: home, prayer, radio, apps, appearance. */
+val TAB_WALLS = listOf("madinah_dome", "makkah_night", "cairo_hassan", "madinah_minarets", "makkah_clock")
