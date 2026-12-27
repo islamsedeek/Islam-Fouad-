@@ -1,0 +1,230 @@
+package com.islamfouad.carlauncher
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ActivityInfo
+import android.content.pm.ApplicationInfo
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [29], qualifiers = "w1280dp-h720dp-land-xhdpi")
+class LauncherTest {
+    private val context get() = RuntimeEnvironment.getApplication()
+    private val prefs get() = context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+    private lateinit var controller: ActivityController<MainActivity>
+
+    @Before
+    fun installApps() {
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Asia/Riyadh"))
+        install("com.google.android.apps.maps", "خرائط Google")
+        install("com.unit.bt", "بلوتوث")
+        install("com.unit.radio", "Radio")
+        install("com.google.android.youtube", "YouTube")
+        install("com.home.telfaz", "التلفاز")
+        install("com.waze", "Waze")
+        for (i in 1..20) install("com.example.app$i", "تطبيق $i")
+    }
+
+    private fun install(pkg: String, name: String) {
+        val pm = shadowOf(context.packageManager)
+        val c = ComponentName(pkg, "$pkg.Main")
+        pm.addOrUpdateActivity(ActivityInfo().apply {
+            packageName = pkg
+            this.name = c.className
+            nonLocalizedLabel = name
+            exported = true
+            applicationInfo = ApplicationInfo().apply { packageName = pkg; nonLocalizedLabel = name }
+        })
+        pm.addIntentFilterForActivity(c, IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) })
+    }
+
+    private fun start(): MainActivity {
+        controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        settle()
+        return controller.get()
+    }
+
+    private fun settle() = repeat(10) { Thread.sleep(60); shadowOf(Looper.getMainLooper()).idle() }
+
+    private fun MainActivity.content(): ViewGroup = findViewById(android.R.id.content)
+    private fun views(v: View): Sequence<View> = sequence {
+        yield(v)
+        if (v is ViewGroup) for (i in 0 until v.childCount) yieldAll(views(v.getChildAt(i)))
+    }
+    private fun MainActivity.label(s: String) = views(content()).filterIsInstance<TextView>().firstOrNull { it.text.toString() == s }
+    private fun MainActivity.clickable(s: String): View {
+        var v: View = label(s) ?: error("not on screen: $s")
+        while (!v.isClickable) v = v.parent as View
+        return v
+    }
+    private fun MainActivity.tap(s: String) { clickable(s).performClick(); settle() }
+    private fun MainActivity.shot(name: String) {
+        val v = content()
+        val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+        v.draw(Canvas(b))
+        File("build/shots").apply { mkdirs() }.resolve("$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun shortcutOpensTheMatchingApp() {
+        val a = start()
+        a.shot("home")
+        for ((label, pkg) in listOf("التلفاز" to "com.home.telfaz", "الهاتف" to "com.unit.bt", "الراديو" to "com.unit.radio")) {
+            a.tap(label)
+            assertEquals(pkg, shadowOf(a).nextStartedActivity.component!!.packageName)
+        }
+    }
+
+    @Test fun choosingAnAppForAButtonIsRemembered() {
+        val a = start()
+        a.clickable("الخرائط").performLongClick(); settle()
+        assertNotNull(a.label("اختار تطبيق لزر الخرائط"))
+        a.shot("picker")
+        a.tap("Waze")
+        a.tap("الخرائط")
+        assertEquals("com.waze", shadowOf(a).nextStartedActivity.component!!.packageName)
+        controller.pause().stop().destroy()
+        val b = start()
+        b.tap("الخرائط")
+        assertEquals("com.waze", shadowOf(b).nextStartedActivity.component!!.packageName)
+    }
+
+    @Test fun emptyButtonAsksForAnApp() {
+        val a = start()
+        a.tap("إضافة")
+        a.tap("Waze")
+        assertNotNull(a.label("Waze")) // the free button now shows it
+        a.shot("home_free")
+    }
+
+    @Test fun removedAppFallsBackInsteadOfCrashing() {
+        prefs.edit().putString("slot_maps", "gone.app/gone.app.Main").commit()
+        val a = start()
+        a.tap("الخرائط")
+        assertEquals("com.google.android.apps.maps", shadowOf(a).nextStartedActivity.component!!.packageName)
+    }
+
+    @Test fun backReturnsHomeAndStaysThere() {
+        val a = start()
+        a.tap("التطبيقات")
+        assertNull(a.label("الخرائط"))
+        a.shot("apps")
+        a.onBackPressed(); settle()
+        assertNotNull(a.label("الخرائط"))
+        a.onBackPressed()
+        assertEquals(false, a.isFinishing)
+    }
+
+    @Test fun appearanceIsSaved() {
+        val a = start()
+        a.tap("المظهر")
+        a.shot("look")
+        a.tap("أزرق وتركواز"); a.tap("مدوّر")
+        a.shot("look_turquoise")
+        assertEquals(4, prefs.getInt("theme", -1))
+        assertEquals(1, prefs.getInt("shape", -1))
+        a.tap("الرئيسية"); a.shot("home_turquoise")
+    }
+
+    @Test fun otherLooksDraw() {
+        for ((t, s, m) in listOf(Triple(0, 0, 1), Triple(2, 0, 0), Triple(3, 2, 0))) {
+            prefs.edit().putInt("theme", t).putInt("shape", s).putInt("mode", m).commit()
+            start().shot("home_t${t}_s${s}_m$m")
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test fun wallpaperDraws() {
+        val b = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888)
+        Canvas(b).drawPaint(android.graphics.Paint().apply {
+            shader = android.graphics.LinearGradient(0f, 0f, 1280f, 720f, 0xff2266cc.toInt(), 0xffdd6622.toInt(), android.graphics.Shader.TileMode.CLAMP)
+        })
+        File(context.filesDir, "wallpaper.jpg").outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        start().shot("home_wallpaper")
+    }
+
+    @Config(qualifiers = "w853dp-h440dp-land-hdpi")
+    @Test fun fitsAnotherDensityAndTallerSystemBars() = start().shot("home_hdpi")
+
+    @Test fun autoModeFollowsTheClock() {
+        val look = Look(prefs).apply { mode = AUTO }
+        assertEquals(listOf(false, true, true, false), listOf(5, 6, 17, 18).map(look::isDay))
+    }
+
+    @Test fun prayerPageAndRadioPageDraw() {
+        val a = start()
+        a.tap("الصلاة"); a.shot("prayer")
+        a.tap("الإذاعة"); a.shot("radio")
+        a.tap("شغّل")
+        assertEquals(RadioService::class.java.name, shadowOf(a).nextStartedService.component!!.className)
+    }
+
+    private fun at(s: String, zone: String = "Asia/Riyadh"): java.util.Calendar {
+        val tz = java.util.TimeZone.getTimeZone(zone)
+        return java.util.Calendar.getInstance(tz).apply {
+            time = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm").apply { timeZone = tz }.parse(s)!!
+        }
+    }
+    private fun Prayer.on(day: String, zone: String = "Asia/Riyadh") =
+        times(at("$day 12:00", zone)).joinToString(" ") { "%02d:%02d".format(it / 60, it % 60) }
+
+    @Test fun prayerTimesByPlace() {
+        val pr = Prayer(prefs)
+        assertEquals("الأحساء", pr.place.name)
+        for (d in listOf("2026-12-27", "2027-02-20", "2026-07-15")) println("PRAYER ahsa $d " + pr.on(d))
+        val cairo = CITIES.indexOfFirst { it.name == "القاهرة" }
+        pr.choose(cairo)
+        println("PRAYER cairo 2026-12-27 " + pr.on("2026-12-27", "Africa/Cairo"))
+        // Ramadan 1448 has begun by 20 Feb 2027: Isha is 120 minutes after Maghrib, 90 otherwise.
+        pr.choose(0)
+        assertEquals(120, pr.times(at("2027-02-20 12:00")).let { it[5] - it[4] })
+        assertEquals(90, pr.times(at("2026-12-27 12:00")).let { it[5] - it[4] })
+    }
+
+    @Test fun gpsPicksTheMethodAroundIt() {
+        val pr = Prayer(prefs)
+        pr.useGps()
+        assertEquals("الأحساء", pr.place.name) // no signal yet
+        pr.moved(24.70, 46.70)
+        assertEquals("الرياض", pr.place.name)
+        pr.moved(30.05, 31.24)
+        assertEquals("القاهرة", pr.place.name)
+        assertEquals(com.batoulapps.adhan.CalculationMethod.EGYPTIAN, pr.place.method)
+        pr.choose(0)
+        assertEquals("الأحساء", pr.place.name)
+    }
+
+    @Test fun nextPrayerAndCorrections() {
+        val pr = Prayer(prefs)
+        assertEquals(2, pr.next(at("2026-12-27 05:30")).index) // sunrise is not a prayer
+        val late = pr.next(at("2026-12-27 23:00"))
+        assertEquals(0, late.index)
+        assertEquals(late.minutes * 60 + 3600, late.left)
+        val before = pr.times(at("2026-12-27 12:00"))
+        pr.shift(3, -2)
+        assertEquals(before[3] - 2, pr.times(at("2026-12-27 12:00"))[3])
+    }
+
+    @Test fun digits() = assertEquals("٣:١٥", arabicDigits("3:15"))
+}
