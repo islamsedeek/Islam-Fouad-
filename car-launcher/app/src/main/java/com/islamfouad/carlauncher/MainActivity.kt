@@ -50,6 +50,7 @@ private const val PRAY = 1
 private const val RADIO = 2
 private const val APPS = 3
 private const val LOOK = 4
+private const val WALLS = 5
 
 fun arabicDigits(s: String) = s.map { if (it in '0'..'9') '٠' + (it - '0') else it }.joinToString("")
 
@@ -106,7 +107,8 @@ class MainActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         p = look.palette(hour())
-        if (wallpaperFile.exists()) wallpaper = BitmapFactory.decodeFile(wallpaperFile.path)
+        if (!prefs.contains("wall")) look.wall = if (wallpaperFile.exists()) OWN_PHOTO else WALLPAPERS[0].id
+        loadWallpaper()
         root = FrameLayout(this).apply { layoutDirection = View.LAYOUT_DIRECTION_RTL }
         setContentView(root)
         // The unit's own bars change the free space, so measure it instead of trusting the resolution.
@@ -160,7 +162,8 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (page != HOME) open(HOME) // a home screen has nowhere further back to go
+        if (page == WALLS) open(LOOK)
+        else if (page != HOME) open(HOME) // a home screen has nowhere further back to go
     }
 
     private fun reloadApps() {
@@ -183,8 +186,10 @@ class MainActivity : Activity() {
 
     private fun px(v: Number) = (v.toFloat() * k).toInt()
     private fun radius() = if (look.shape == 1) 30 * k else 12 * k
+    /** Over a photo the cards let some of it through. */
+    private fun glass(c: Int) = if (wallpaper == null) c else c and 0xffffff or (0xc4 shl 24)
     private fun card(plain: Boolean = look.shape == PLAIN) =
-        Card(p.panel, p.accent, if (look.shape == PLAIN) 0f else radius(), if (plain) p.line else null)
+        Card(glass(p.panel), p.accent, if (look.shape == PLAIN) 0f else radius(), if (plain) p.line else null)
 
     private fun text(s: String, size: Int, weight: Int = R.font.cairo_regular, color: Int = p.text) =
         TextView(this).apply {
@@ -246,7 +251,7 @@ class MainActivity : Activity() {
     private fun build() {
         if (root.width == 0 || root.height == 0) return
         k = minOf(root.width / 1280f, root.height / 640f)
-        p = look.palette(hour())
+        p = look.palette(hour()).let { if (wallpaper == null) it else onPhoto(it) }
         window.statusBarColor = p.bg
         window.navigationBarColor = p.bg
         root.systemUiVisibility = if (look.isLight(hour()))
@@ -260,13 +265,13 @@ class MainActivity : Activity() {
             root.addView(ImageView(this).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 setImageBitmap(it)
-                foreground = ColorDrawable(p.bg and 0xffffff or (0x80 shl 24)) // keeps text readable
+                foreground = ColorDrawable(p.bg and 0xffffff or ((if (look.shape == PLAIN) 0xa0 else 0x48) shl 24)) // keeps text readable
             }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         }
         val page = column().apply { setPadding(px(24), px(16), px(24), px(20)) }
         page.addView(tabs(), size(MATCH_PARENT, px(60)))
         page.space(16)
-        page.addView(when (this.page) { PRAY -> prayerPage(); RADIO -> radioPage(); APPS -> appsPage(); LOOK -> lookPage(); else -> homePage() },
+        page.addView(when (this.page) { PRAY -> prayerPage(); RADIO -> radioPage(); APPS -> appsPage(); LOOK -> lookPage(); WALLS -> wallsPage(); else -> homePage() },
             size(MATCH_PARENT, 0, 1f))
         root.addView(page, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         showTime()
@@ -276,7 +281,7 @@ class MainActivity : Activity() {
 
     private fun tabs() = row().apply {
         listOf("الرئيسية", "الصلاة", "الإذاعة", "التطبيقات", "المظهر").forEachIndexed { i, name ->
-            val on = page == i && picking == null
+            val on = (if (page == WALLS) LOOK else page) == i && picking == null
             addView(text(name, 25, R.font.cairo_bold, if (on) p.on else p.text).apply {
                 isDuplicateParentStateEnabled = false
                 gravity = Gravity.CENTER
@@ -410,7 +415,7 @@ class MainActivity : Activity() {
             if (i > 0) space(10)
             addView(row().apply {
                 gravity = Gravity.CENTER
-                background = Card(if (on) p.accent else p.panel, p.accent, if (look.shape == PLAIN) 0f else radius())
+                background = Card(if (on) p.accent else glass(p.panel), p.accent, if (look.shape == PLAIN) 0f else radius())
                 addView(text(PRAYERS[i], 21, R.font.cairo_bold, if (on) p.on else p.muted), wrap())
                 space(10)
                 addView(text(clockText(if (on) next.minutes else m), 25, R.font.cairo_extrabold, if (on) p.on else p.text), wrap())
@@ -432,9 +437,10 @@ class MainActivity : Activity() {
     }
 
     private fun prayerPage() = column().apply {
-        val muted = 0xff9aa89f.toInt(); val light = 0xffe8eddf.toInt(); val gold = 0xfff5cb5c.toInt()
-        val dark = 0xff242423.toInt(); val panel = 0xff18211d.toInt()
-        background = Card(0xff0f1513.toInt(), 0xff0f1513.toInt(), 16 * k)
+        val muted = if (wallpaper == null) 0xff9aa89f.toInt() else 0xffd2dbd4.toInt(); val light = 0xffe8eddf.toInt(); val gold = 0xfff5cb5c.toInt()
+        val dark = 0xff242423.toInt(); val panel = if (wallpaper == null) 0xff18211d.toInt() else 0xb810160f.toInt()
+        val back = if (wallpaper == null) 0xff0f1513.toInt() else 0x660f1513
+        background = Card(back, back, 16 * k)
         setPadding(px(24), px(18), px(24), px(20))
         val now = Calendar.getInstance()
         val next = prayer.next(now)
@@ -469,7 +475,7 @@ class MainActivity : Activity() {
                 addView(column().apply {
                     gravity = Gravity.CENTER
                     background = Card(if (on) gold else panel, if (on) gold else panel, 15 * k)
-                    if (!on && m <= second) alpha = .5f
+                    if (!on && m <= second) alpha = if (wallpaper == null) .5f else .75f
                     addView(text(PRAYERS[i], 25, R.font.cairo_bold, if (on) dark else if (i == SUNRISE) muted else light), wrap())
                     addView(text(clockText(if (on) next.minutes else m), 38, R.font.cairo_extrabold, if (on) dark else if (i == SUNRISE) muted else light), wrap())
                 }, size(0, MATCH_PARENT, 1f))
@@ -683,10 +689,12 @@ class MainActivity : Activity() {
         space(16)
         part(1f) {
             head("الخلفية")
-            option("اختار صورة", wallpaper != null) { pickWallpaper() }
-            if (wallpaper != null) option("شيل الصورة", false) {
-                wallpaper = null
+            option("الحرمين ومساجد القاهرة", WALLPAPERS.any { it.id == look.wall }) { open(WALLS) }
+            option("صورة من عندي", look.wall == OWN_PHOTO) { pickWallpaper() }
+            if (wallpaper != null) option("من غير صورة", false) {
+                look.wall = NO_PHOTO
                 wallpaperFile.delete()
+                loadWallpaper()
                 build()
             }
             head("الجهاز")
@@ -694,6 +702,49 @@ class MainActivity : Activity() {
             option("إظهار اسم الأغنية", media.allowed) { askMediaAccess() }
             option("إعدادات أندرويد", false) { go(Intent(Settings.ACTION_SETTINGS)) }
         }
+    }
+
+    private fun loadWallpaper() {
+        val own = look.wall == OWN_PHOTO
+        val built = WALLPAPERS.firstOrNull { it.id == look.wall }
+        wallpaper = when {
+            own && wallpaperFile.exists() -> BitmapFactory.decodeFile(wallpaperFile.path)
+            built != null -> BitmapFactory.decodeResource(resources, built.image)
+            else -> null
+        }
+    }
+
+    private fun wallsPage() = ScrollView(this).apply {
+        isVerticalScrollBarEnabled = false
+        addView(column().apply {
+            WALLPAPERS.chunked(3).forEach { three ->
+                addView(row().apply {
+                    three.forEachIndexed { i, w ->
+                        if (i > 0) space(14)
+                        addView(wallTile(w), size(0, MATCH_PARENT, 1f))
+                    }
+                    repeat(3 - three.size) { space(14); addView(View(context), size(0, 1, 1f)) }
+                }, size(MATCH_PARENT, px(262)).apply { bottomMargin = px(14) })
+            }
+        })
+    }
+
+    private fun wallTile(w: Wallpaper) = column().apply {
+        val on = look.wall == w.id
+        background = if (on) Card(p.accent, p.accent, 12 * k) else Card(glass(p.panel), p.accent, 12 * k)
+        setPadding(px(6), px(6), px(6), 0)
+        // A quarter-size copy is enough for a thumbnail.
+        val small = BitmapFactory.decodeResource(resources, w.image, BitmapFactory.Options().apply { inSampleSize = 4 })
+        addView(ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            setImageBitmap(small)
+        }, size(MATCH_PARENT, 0, 1f))
+        addView(text(w.name, 21, R.font.cairo_bold, if (on) p.on else p.text).apply {
+            gravity = Gravity.CENTER
+            textAlignment = View.TEXT_ALIGNMENT_CENTER
+        }, size(MATCH_PARENT, px(46)))
+        contentDescription = w.name
+        tap { look.wall = w.id; loadWallpaper(); build() }
     }
 
     private fun LinearLayout.head(s: String) =
@@ -737,7 +788,7 @@ class MainActivity : Activity() {
             val picture = try { readWallpaper(uri) } catch (e: Exception) { null }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
-                if (picture == null) say("الصورة دي مش بتفتح") else { wallpaper = picture; build() }
+                if (picture == null) say("الصورة دي مش بتفتح") else { look.wall = OWN_PHOTO; wallpaper = picture; build() }
             }
         }
     }

@@ -38,6 +38,13 @@ private fun hex(c: Int) = String.format("#%08x", c)
 private fun dayOf(p: Palette) =
     Palette(p.name, "#e6eaef", "#ffffff", "#c3ccd6", "#141a21", "#4f5b68", hex(p.accent), hex(p.on), "#b3151b")
 
+/** The same colours with stronger secondary text, for use over a photo. */
+fun onPhoto(p: Palette): Palette {
+    val muted = Color.rgb((Color.red(p.muted) + 2 * Color.red(p.text)) / 3,
+        (Color.green(p.muted) + 2 * Color.green(p.text)) / 3, (Color.blue(p.muted) + 2 * Color.blue(p.text)) / 3)
+    return Palette(p.name, hex(p.bg), hex(p.panel), hex(p.line), hex(p.text), hex(muted), hex(p.accent), hex(p.on), hex(p.red))
+}
+
 class Look(private val prefs: SharedPreferences) {
     var theme: Int
         get() = prefs.getInt("theme", 0).coerceIn(THEMES.indices)
@@ -48,6 +55,11 @@ class Look(private val prefs: SharedPreferences) {
     var mode: Int
         get() = prefs.getInt("mode", 0).coerceIn(MODES.indices)
         set(v) = prefs.edit().putInt("mode", v).apply()
+
+    /** A built-in picture's id, [OWN_PHOTO] or [NO_PHOTO]; null before the first start. */
+    var wall: String?
+        get() = prefs.getString("wall", null)
+        set(v) = prefs.edit().putString("wall", v).apply()
 
     fun isDay(hour: Int) = mode == DAY || (mode == AUTO && hour in 6..17)
     fun isLight(hour: Int) = theme == LIGHT_THEME || isDay(hour)
@@ -92,3 +104,21 @@ class Card(
     @Deprecated("Deprecated in Java")
     override fun getOpacity() = PixelFormat.TRANSLUCENT
 }
+
+const val OWN_PHOTO = "own"
+const val NO_PHOTO = "none"
+
+/** A photo that comes with the app; sources are in WALLPAPERS.md. */
+class Wallpaper(val id: String, val name: String, val image: Int)
+
+val WALLPAPERS = listOf(
+    Wallpaper("makkah_night", "الكعبة المشرفة ليلًا", R.drawable.wall_makkah_night),
+    Wallpaper("makkah_clock", "الحرم المكي وبرج الساعة", R.drawable.wall_makkah_clock),
+    Wallpaper("makkah_day", "الحرم المكي نهارًا", R.drawable.wall_makkah_day),
+    Wallpaper("madinah_dome", "القبة الخضراء", R.drawable.wall_madinah_dome),
+    Wallpaper("madinah_minarets", "مآذن المسجد النبوي", R.drawable.wall_madinah_minarets),
+    Wallpaper("madinah_court", "ساحة المسجد النبوي", R.drawable.wall_madinah_court),
+    Wallpaper("cairo_hassan", "السلطان حسن والرفاعي", R.drawable.wall_cairo_hassan),
+    Wallpaper("cairo_ali", "مسجد محمد علي", R.drawable.wall_cairo_ali),
+    Wallpaper("cairo_sunset", "مآذن القاهرة وقت الغروب", R.drawable.wall_cairo_sunset),
+)

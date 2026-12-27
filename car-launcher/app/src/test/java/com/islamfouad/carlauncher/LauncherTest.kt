@@ -38,6 +38,7 @@ class LauncherTest {
     @Before
     fun installApps() {
         java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Asia/Riyadh"))
+        prefs.edit().putString("wall", NO_PHOTO).commit()
         install("com.google.android.apps.maps", "خرائط Google")
         install("com.unit.bt", "بلوتوث")
         install("com.unit.radio", "Radio")
@@ -161,7 +162,43 @@ class LauncherTest {
             shader = android.graphics.LinearGradient(0f, 0f, 1280f, 720f, 0xff2266cc.toInt(), 0xffdd6622.toInt(), android.graphics.Shader.TileMode.CLAMP)
         })
         File(context.filesDir, "wallpaper.jpg").outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        prefs.edit().putString("wall", OWN_PHOTO).commit()
         start().shot("home_wallpaper")
+    }
+
+    @Test fun builtInWallpaperIsChosenAndRemoved() {
+        val a = start()
+        a.tap("المظهر"); a.tap("الحرمين ومساجد القاهرة")
+        a.shot("walls")
+        a.tap("القبة الخضراء")
+        assertEquals("madinah_dome", prefs.getString("wall", null))
+        a.onBackPressed(); settle()
+        assertNotNull(a.label("الألوان"))
+        a.shot("look_wall")
+        a.tap("من غير صورة")
+        assertEquals(NO_PHOTO, prefs.getString("wall", null))
+        assertNull(a.label("من غير صورة"))
+    }
+
+    @Test fun firstStartShowsMakkahButKeepsAnOwnPhoto() {
+        prefs.edit().remove("wall").commit()
+        start()
+        assertEquals("makkah_night", prefs.getString("wall", null))
+        controller.pause().stop().destroy()
+        prefs.edit().remove("wall").commit() // as after an update from 1.0, which had no such setting
+        File(context.filesDir, "wallpaper.jpg").writeBytes(ByteArray(1))
+        start()
+        assertEquals(OWN_PHOTO, prefs.getString("wall", null))
+    }
+
+    @Test fun builtInWallpapersDraw() {
+        for ((id, mode) in listOf("makkah_night" to 0, "madinah_dome" to 0, "cairo_hassan" to 0, "madinah_court" to 1, "makkah_clock" to 0)) {
+            prefs.edit().putString("wall", id).putInt("mode", mode).commit()
+            val a = start()
+            a.shot("wall_$id")
+            if (id == "makkah_night") { a.tap("الصلاة"); a.shot("wall_prayer") }
+            controller.pause().stop().destroy()
+        }
     }
 
     @Config(qualifiers = "w853dp-h440dp-land-hdpi")
