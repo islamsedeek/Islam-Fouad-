@@ -17,8 +17,8 @@ android {
         applicationId = "com.islamfouad.carlauncher"
         minSdk = 26
         targetSdk = 29 // the head unit really runs Android 10
-        versionCode = 5
-        versionName = "1.4"
+        versionCode = 6
+        versionName = "1.5"
     }
     signingConfigs {
         if (keyFile.exists()) create("release") {
@@ -39,6 +39,8 @@ android {
 }
 
 dependencies {
+    // The unit's own MediaPlayer cannot be trusted with redirected live streams.
+    implementation("androidx.media3:media3-exoplayer:1.4.1")
     implementation("com.batoulapps.adhan:adhan:1.2.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")

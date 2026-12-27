@@ -600,7 +600,9 @@ class MainActivity : Activity() {
         }, size(-2, px(80)))
         space(14)
         addView(text(when {
-            RadioService.state == RadioState.FAILED -> "الإذاعة مش شغّالة. اتأكد من النت أو غيّر رابط البث"
+            RadioService.state == RadioState.FAILED -> "الإذاعة مش شغّالة: ${RadioService.problem}"
+            RadioService.state == RadioState.CONNECTING && RadioService.problem != null -> "بحاول تاني: ${RadioService.problem}"
+            RadioService.state == RadioState.PLAYING -> "شغّالة دلوقتي"
             autoRadio.enabled -> "هتشتغل لوحدها من المشوار الجاي أول ما النت يوصل"
             else -> "محتاجة إنترنت في العربية"
         },

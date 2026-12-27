@@ -20,4 +20,4 @@ gradle assembleDebug       # works without a key
 
 `keystore.properties` holds `storeFile`, `storePassword`, `keyAlias` and `keyPassword`. It and the key stay out of git. Updates install over the old version only when signed with the same key.
 
-The Cairo font is under the SIL Open Font License (`CAIRO_LICENSE.txt`). Prayer times use [Adhan](https://github.com/batoulapps/adhan-java) (MIT).
+The Cairo font is under the SIL Open Font License (`CAIRO_LICENSE.txt`). The radio uses AndroidX Media3 (Apache 2.0). Prayer times use [Adhan](https://github.com/batoulapps/adhan-java) (MIT).

@@ -238,6 +238,48 @@ class LauncherTest {
         assertEquals(RadioService::class.java.name, shadowOf(a).nextStartedService.component!!.className)
     }
 
+    /** A tiny server on this machine that sends one reply per path and notes what was asked. */
+    private fun serve(asked: MutableList<String>, reply: (String) -> String): java.net.ServerSocket {
+        val server = java.net.ServerSocket(0)
+        kotlin.concurrent.thread(isDaemon = true) {
+            while (!server.isClosed) try {
+                server.accept().use { s ->
+                    val path = s.getInputStream().bufferedReader().readLine()?.split(' ')?.getOrNull(1) ?: return@use
+                    synchronized(asked) { asked += path }
+                    s.getOutputStream().write(reply(path).toByteArray())
+                }
+            } catch (e: java.io.IOException) { }
+        }
+        return server
+    }
+
+    @Test fun radioFollowsRedirectsAndExplainsAFailure() {
+        val asked = mutableListOf<String>()
+        val server = serve(asked) { path ->
+            if (path == "/live") "HTTP/1.1 302 Found\r\nLocation: /node\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            else "HTTP/1.1 503 Busy\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        }
+        prefs.edit().putString("station", "http://127.0.0.1:${server.localPort}/live").commit()
+        val service = Robolectric.buildService(RadioService::class.java).create().startCommand(0, 1)
+        try {
+            // The player tries a busy server a few times itself, a second or more apart.
+            for (i in 1..200) {
+                if (RadioService.problem != null) break
+                Thread.sleep(30)
+                shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100))
+            }
+            assertEquals(listOf("/live", "/node"), synchronized(asked) { asked.take(2) })
+            assertEquals("السيرفر رد بخطأ 503", RadioService.problem)
+            assertEquals(RadioState.CONNECTING, RadioService.state) // it keeps trying
+            val a = start()
+            a.tap("الإذاعة"); a.shot("radio_problem")
+        } finally {
+            service.destroy()
+            server.close()
+        }
+        assertEquals(RadioState.OFF, RadioService.state)
+    }
+
     private fun boot(n: Int) = android.provider.Settings.Global.putInt(
         context.contentResolver, android.provider.Settings.Global.BOOT_COUNT, n)
     private fun callbacks() = shadowOf(context.getSystemService(android.net.ConnectivityManager::class.java)).networkCallbacks

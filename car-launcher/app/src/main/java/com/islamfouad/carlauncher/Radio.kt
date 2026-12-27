@@ -7,17 +7,29 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaMetadata
-import android.media.MediaPlayer
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.os.PowerManager
+import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import java.net.UnknownHostException
+import java.security.cert.CertificateException
+import javax.net.ssl.SSLException
 
 const val STATION = "إذاعة القرآن الكريم"
 const val STATION_URL = "https://stream.radiojar.com/8s5u5tpdtwzuv"
@@ -25,9 +37,13 @@ const val STATION_URL = "https://stream.radiojar.com/8s5u5tpdtwzuv"
 enum class RadioState { OFF, CONNECTING, PLAYING, FAILED }
 
 /** Plays the station, and keeps playing while another app such as Maps is open. */
+@OptIn(UnstableApi::class)
 class RadioService : Service() {
     companion object {
         var state = RadioState.OFF
+            private set
+        /** Why the last attempt failed, in words for the page. */
+        var problem: String? = null
             private set
         var onChange: (() -> Unit)? = null
         val on get() = state == RadioState.CONNECTING || state == RadioState.PLAYING
@@ -43,10 +59,10 @@ class RadioService : Service() {
 
     private val handler = Handler(Looper.getMainLooper())
     private val audio by lazy { getSystemService(AudioManager::class.java) }
-    private val sound = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
-        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+    private val sound = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
+        .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
     private val focus by lazy {
-        AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(sound)
+        AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(sound.audioAttributesV21.audioAttributes)
             .setOnAudioFocusChangeListener { change ->
                 when (change) {
                     AudioManager.AUDIOFOCUS_LOSS -> stopSelf() // another player took over
@@ -56,7 +72,7 @@ class RadioService : Service() {
             }.build()
     }
     private lateinit var session: MediaSession
-    private var player: MediaPlayer? = null
+    private var player: ExoPlayer? = null
     private var tries = 0
     private var away = false
 
@@ -78,9 +94,11 @@ class RadioService : Service() {
         startForeground(1, notification())
         if (player != null) return START_NOT_STICKY
         if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+            problem = "تطبيق تاني ماسك الصوت"
             change(RadioState.FAILED)
             stopSelf()
         } else {
+            problem = null
             session.isActive = true
             tries = 0
             connect()
@@ -96,24 +114,57 @@ class RadioService : Service() {
             .setContentTitle(STATION).setContentText("من القاهرة").setContentIntent(open).build()
     }
 
+    /** The saved address, and its plain http form for units with a wrong date or old certificates. */
+    private fun addresses(): List<String> = url(this).let { u ->
+        if (u.startsWith("https://")) listOf(u, "http://" + u.removePrefix("https://")) else listOf(u)
+    }
+
     private fun connect() {
         release()
         change(RadioState.CONNECTING)
-        try {
-            player = MediaPlayer().apply {
-                setAudioAttributes(sound)
-                setWakeMode(this@RadioService, PowerManager.PARTIAL_WAKE_LOCK)
-                setOnPreparedListener { it.start(); tries = 0; change(RadioState.PLAYING) }
-                setOnErrorListener { _, _, _ -> retry(); true }
-                setOnCompletionListener { retry() } // a live stream only ends when the connection drops
-                setDataSource(url(this@RadioService))
-                prepareAsync()
+        val address = addresses().let { it[tries % it.size] }
+        val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
+            .setUserAgent("Mozilla/5.0 (Linux; Android 10) CarLauncher")
+        player = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http)))
+            .build().apply {
+                setAudioAttributes(sound, false) // focus is handled above
+                setWakeMode(C.WAKE_MODE_NETWORK)
+                addListener(object : Player.Listener {
+                    override fun onPlaybackStateChanged(now: Int) {
+                        if (now == Player.STATE_READY) {
+                            handler.removeCallbacksAndMessages(null)
+                            tries = 0
+                            problem = null
+                            change(RadioState.PLAYING)
+                        } else if (now == Player.STATE_ENDED) retry() // a live stream only ends when the connection drops
+                    }
+                    override fun onPlayerError(e: PlaybackException) {
+                        problem = explain(e)
+                        retry()
+                    }
+                })
+                setMediaItem(MediaItem.fromUri(address))
+                playWhenReady = true
+                prepare()
             }
-        } catch (e: Exception) {
-            retry()
+        handler.postDelayed({
+            if (state == RadioState.CONNECTING) {
+                problem = "السيرفر مش بيرد"
+                retry()
+            }
+        }, 25_000)
+    }
+
+    private fun explain(e: PlaybackException): String {
+        val causes = generateSequence<Throwable>(e) { it.cause }.take(8).toList()
+        val code = causes.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
+        return when {
+            code != null -> "السيرفر رد بخطأ $code"
+            causes.any { it is UnknownHostException } -> "الجهاز مش واصل للنت"
+            causes.any { it is SSLException || it is CertificateException } -> "اتأكد من تاريخ وساعة الجهاز"
+            else -> "كود المشكلة: ${e.errorCodeName.removePrefix("ERROR_CODE_")}"
         }
-        // MediaPlayer can wait for ever on a weak connection.
-        handler.postDelayed({ if (state == RadioState.CONNECTING) retry() }, 25_000)
     }
 
     /** Mobile coverage comes and goes on the road, so keep trying for about two minutes. */
@@ -124,7 +175,7 @@ class RadioService : Service() {
             stopSelf()
         } else {
             change(RadioState.CONNECTING)
-            handler.postDelayed({ connect() }, minOf(tries * 2000L, 15_000L))
+            handler.postDelayed({ connect() }, if (tries == 1) 300L else minOf(tries * 2000L, 15_000L))
         }
     }
 
