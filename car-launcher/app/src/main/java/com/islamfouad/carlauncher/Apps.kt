@@ -15,6 +15,8 @@ class App(val label: String, val component: ComponentName, val icon: Bitmap)
 class Slot(
     val id: String, val label: String?, val icon: Int,
     val packages: List<String> = emptyList(), val words: List<String> = emptyList(),
+    /** Offered in Play Store while no app fits. */
+    val store: String? = null,
 )
 
 val SLOTS = listOf(
@@ -24,7 +26,11 @@ val SLOTS = listOf(
     Slot("music", "الصوتيات", R.drawable.ic_audio, listOf("com.spotify.music"), listOf("موسيقى", "الموسيقى", "music")),
     Slot("youtube", "يوتيوب", R.drawable.ic_video, listOf("com.google.android.youtube"), listOf("يوتيوب", "youtube")),
     Slot("tv", "التلفاز", R.drawable.ic_tv, words = listOf("التلفاز", "telfaz")),
+    // The official app of the King Fahd Complex, then its older one.
+    Slot("mushaf", "المصحف", R.drawable.ic_mushaf, listOf("sa.QuranComplex.QuranHafs", "com.kfgqpc.mmn"),
+        listOf("مصحف", "المصحف"), store = "sa.QuranComplex.QuranHafs"),
     Slot("free1", null, R.drawable.ic_add),
+    Slot("free2", null, R.drawable.ic_add),
 )
 
 fun loadApps(context: Context, iconPx: Int): List<App> {

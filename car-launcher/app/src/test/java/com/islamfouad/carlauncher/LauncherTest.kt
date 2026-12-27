@@ -382,5 +382,14 @@ class LauncherTest {
         }
     }
 
+    @Test fun mushafOpensTheStoreUntilInstalled() {
+        val a = start()
+        a.tap("المصحف")
+        assertEquals("market://details?id=sa.QuranComplex.QuranHafs", shadowOf(a).nextStartedActivity.dataString)
+        val icon = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
+        val app = App("Quran Madina", android.content.ComponentName("sa.QuranComplex.QuranHafs", "x.Main"), icon)
+        assertEquals(app, Shortcuts(prefs).find(SLOTS.first { it.id == "mushaf" }, listOf(app)))
+    }
+
     @Test fun digits() = assertEquals("٣:١٥", arabicDigits("3:15"))
 }

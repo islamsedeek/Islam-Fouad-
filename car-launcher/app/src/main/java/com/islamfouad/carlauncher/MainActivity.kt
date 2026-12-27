@@ -251,6 +251,12 @@ class MainActivity : Activity() {
         say("الشاشة دي مش متاحة على الجهاز")
     }
 
+    private fun store(id: String) = try {
+        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$id")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (e: Exception) {
+        say("Play Store مش موجود على الجهاز")
+    }
+
     private fun launch(app: App) = go(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         .setComponent(app.component)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
@@ -324,11 +330,11 @@ class MainActivity : Activity() {
         space(14)
         addView(prayerStrip(), size(MATCH_PARENT, px(74)))
         val tiles = SLOTS.map(::slotTile).toMutableList().apply { add(6, stationTile()) }
-        tiles.chunked(4).forEach { four ->
+        tiles.chunked(5).forEach { line ->
             space(14)
             addView(row().apply {
-                four.forEachIndexed { i, tile ->
-                    if (i > 0) space(16)
+                line.forEachIndexed { i, tile ->
+                    if (i > 0) space(12)
                     addView(tile, size(0, MATCH_PARENT, 1f))
                 }
             }, size(MATCH_PARENT, px(92)))
@@ -396,15 +402,21 @@ class MainActivity : Activity() {
     private fun slotTile(slot: Slot) = row().apply {
         val app = shortcuts.find(slot, apps)
         background = card()
-        setPadding(px(24), 0, px(16), 0)
+        setPadding(px(18), 0, px(8), 0)
         val picture = if (slot.label == null && app != null) ImageView(context).apply { setImageBitmap(app.icon) }
         else icon(slot.icon, if (app == null) p.muted else p.accentOnPanel())
-        addView(picture, size(px(46), px(46)))
-        space(18)
+        addView(picture, size(px(42), px(42)))
+        space(12)
         val name = slot.label ?: app?.label ?: "إضافة"
-        addView(text(name, 25, R.font.cairo_bold, if (app == null) p.muted else p.text), size(0, -2, 1f))
+        addView(text(name, 23, R.font.cairo_bold, if (app == null) p.muted else p.text), size(0, -2, 1f))
         contentDescription = name
-        tap { if (app != null) launch(app) else open(APPS, slot) }
+        tap {
+            when {
+                app != null -> launch(app)
+                slot.store != null -> store(slot.store)
+                else -> open(APPS, slot)
+            }
+        }
         setOnLongClickListener { open(APPS, slot); true }
     }
 
@@ -412,10 +424,10 @@ class MainActivity : Activity() {
         val playing = RadioService.on
         val color = if (playing) p.on else p.text
         background = if (playing) Card(p.accent, p.accent, radius()) else card()
-        setPadding(px(24), 0, px(16), 0)
-        addView(icon(if (playing) R.drawable.ic_pause else R.drawable.ic_quran, if (playing) p.on else p.accentOnPanel()), size(px(46), px(46)))
-        space(18)
-        addView(text(if (RadioService.state == RadioState.CONNECTING) "جاري الاتصال…" else "إذاعة القرآن", 25, R.font.cairo_bold, color), size(0, -2, 1f))
+        setPadding(px(18), 0, px(8), 0)
+        addView(icon(if (playing) R.drawable.ic_pause else R.drawable.ic_quran, if (playing) p.on else p.accentOnPanel()), size(px(42), px(42)))
+        space(12)
+        addView(text(if (RadioService.state == RadioState.CONNECTING) "جاري الاتصال…" else "إذاعة القرآن", 23, R.font.cairo_bold, color), size(0, -2, 1f))
         contentDescription = STATION
         tap { toggleRadio() }
         setOnLongClickListener { open(RADIO); true }
