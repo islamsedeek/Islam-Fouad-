@@ -27,7 +27,7 @@ fun handAngles(t: Calendar): Pair<Float, Float> {
 }
 
 /** The print on the face, as on the owner's clock, and the hands. The face fills this view. */
-class ClockHands(c: Context) : View(c) {
+class ClockHands(c: Context, private val numbers: Typeface) : View(c) {
     /** How bright the room is, 0 to 1. */
     var bright = 1f
         set(v) { field = v; invalidate() }
@@ -35,6 +35,7 @@ class ClockHands(c: Context) : View(c) {
     private val bold = Typeface.create("sans-serif", Typeface.BOLD)
     private val narrow = Typeface.create("sans-serif-condensed", Typeface.NORMAL)
     private val path = Path()
+    private val box = android.graphics.Rect()
     private val beat = object : Runnable {
         override fun run() {
             invalidate()
@@ -72,6 +73,44 @@ class ClockHands(c: Context) : View(c) {
         c.restore()
     }
 
+    /** Black and raised: a soft shadow below, a thin light along the upper left edge. */
+    private fun marks(c: Canvas, x: Float, y: Float, r: Float) {
+        val px = r * .0075f
+        val edge = gray(.16f + .34f * bright)
+        fun raised(draw: () -> Unit) {
+            for ((dx, dy, color) in listOf(Triple(2.6f, 3.4f, 0x22000000), Triple(1.5f, 2.1f, 0x3c000000), Triple(-.75f, -.75f, edge), Triple(0f, 0f, 0xff0b0907.toInt()))) {
+                c.save()
+                c.translate(dx * px, dy * px)
+                paint.color = color
+                draw()
+                c.restore()
+            }
+        }
+        for (i in 0 until 60) {
+            c.save()
+            c.rotate(i * 6f, x, y)
+            paint.color = 0xff15110d.toInt()
+            if (i % 5 > 0) c.drawRect(x - r * .0045f, y - r * .905f, x + r * .0045f, y - r * .855f, paint)
+            else c.drawRect(x - r * .012f, y - r * .910f, x + r * .012f, y - r * .886f, paint)
+            c.restore()
+        }
+        raised {
+            for (i in 0 until 12) if (i % 3 > 0) {
+                c.save()
+                c.rotate(i * 30f, x, y)
+                c.drawRect(x - r * .027f, y - r * .84f, x + r * .027f, y - r * .655f, paint)
+                c.restore()
+            }
+            paint.typeface = numbers
+            paint.letterSpacing = -.02f
+            paint.textSize = r * .30f
+            for ((s, dx, dy) in listOf(Triple("12", 0f, -.735f), Triple("3", .745f, 0f), Triple("6", 0f, .735f), Triple("9", -.745f, 0f))) {
+                paint.getTextBounds(s, 0, s.length, box)
+                c.drawText(s, x + r * dx, y + r * dy + box.height() / 2f, paint)
+            }
+        }
+    }
+
     private fun print(c: Canvas, x: Float, y: Float, r: Float) {
         val red = 0xffb3201f.toInt()
         fun line(s: String, at: Float, size: Float, face: Typeface, spread: Float) {
@@ -98,6 +137,7 @@ class ClockHands(c: Context) : View(c) {
 
     override fun onDraw(c: Canvas) {
         val r = width / 2f; val x = r; val y = height / 2f
+        marks(c, x, y, r)
         print(c, x, y, r)
         val (hour, minute) = handAngles(Calendar.getInstance())
         hand(c, hour, r * .60f, r * .062f, r * .12f)

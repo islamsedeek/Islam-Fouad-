@@ -1,6 +1,6 @@
 """The wall clock above the radio, after the owner's photos. room.py builds it in the "clock" picture.
 
-Its hands, the swinging of its pendulum, and the white pattern of its lower glass are drawn by the app (Clock.kt).
+Its numbers and hands, the swinging of its pendulum, and the white pattern of its lower glass are drawn by the app (Clock.kt).
 Numbers are design pixels of the picture, as in room.py.
 """
 import math
@@ -93,27 +93,7 @@ def build(room):
     lathe("face inner", [(r * .635 * u, .004), (0, .006)], at, inner, "y", 160)
     lathe("face ring", [(r * 1.03 * u, .0), (r * 1.0 * u, .06), (r * .975 * u, .07), (r * .955 * u, .03), (r * .95 * u, .004)], at, steel, "y", 160)
 
-    def mark(angle, a, b, wide, tall):
-        c, s = math.sin(math.radians(angle)), math.cos(math.radians(angle))
-        q = [(a, -wide), (b, -wide), (b, wide), (a, wide)]
-        pts = [(at[0] + (m * c + w * s) * r * u, at[2] + (m * s - w * c) * r * u) for m, w in q]
-        v = [(x, at[1] - .006, z) for x, z in pts] + [(x, at[1] - .006 - tall, z) for x, z in pts]
-        add("mark", v, [(4, 5, 6, 7), (7, 6, 5, 4)] + [(i, (i + 1) % 4, (i + 1) % 4 + 4, i + 4) for i in range(4)], coal)
-
-    for i in range(60):
-        if i % 5: mark(i * 6, .855, .905, .0035, .002)
-        else: mark(i * 6, .885, .91, .011, .002)
-        if i % 5 == 0 and i % 15: mark(i * 6, .655, .84, .026, .05)
-    font = bpy.data.fonts.load(room["FONT"])
-    for text, angle in (("12", 0), ("3", 90), ("6", 180), ("9", 270)):
-        cu = bpy.data.curves.new(text, "FONT"); cu.body = text; cu.font = font; cu.size = r * .36 * u
-        cu.extrude = .025; cu.bevel_depth = .006; cu.offset = .008; cu.align_x = "CENTER"; cu.align_y = "CENTER"
-        ob = bpy.data.objects.new(text, cu); collection.objects.link(ob); cu.materials.append(coal)
-        ob.rotation_euler = (math.radians(90), 0, 0)
-        ob.location = (0, 0, 0); bpy.context.view_layer.update()
-        xs = [c[0] for c in ob.bound_box]; ys = [c[1] for c in ob.bound_box]
-        c, s = math.sin(math.radians(angle)), math.cos(math.radians(angle))
-        ob.location = (at[0] + c * r * .74 * u - (max(xs) + min(xs)) / 2, at[1] - .035, at[2] + s * r * .735 * u - (max(ys) + min(ys)) / 2)
+    # The numbers and marks are drawn by the app, so that they stay sharp.
     for x in (-.33, .31):
         q = (at[0] + x * r * u, at[1] - .006, at[2] - .165 * r * u)
         lathe("arbor ring", [(.068 * r * u, 0), (.066 * r * u, .018), (.052 * r * u, .02), (.05 * r * u, .004)], q, steel, "y", 48)

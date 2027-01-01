@@ -71,6 +71,7 @@ class Layer(val place: RectF, val base: Bitmap, val lights: List<Bitmap>)
 class Room(c: Context, private val scene: Scene, private val layers: List<Layer>, private val lit: Boolean) : View(c) {
     /** While the camera rests on the radio, the sharp picture hides the whole wall behind it. */
     var resting = true
+        set(v) { if (v != field) { field = v; invalidate() } } // with the lamps out nothing else would draw it again
     private val picture = Paint(Paint.FILTER_BITMAP_FLAG)
     private val add = Paint(Paint.FILTER_BITMAP_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD) }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)

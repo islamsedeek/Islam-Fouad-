@@ -408,7 +408,7 @@ class MainActivity : Activity() {
     private val dimmed = mutableListOf<(Float) -> Unit>() // what the lamps light on the clock
 
     private fun hangClock(scene: Scene) {
-        val hands = ClockHands(this)
+        val hands = ClockHands(this, resources.getFont(R.font.cairo_extrabold))
         val pendulum = Pendulum(this, k, roomPictures.getOrPut(R.drawable.pendulum) { BitmapFactory.decodeResource(resources, R.drawable.pendulum) })
         stage.addView(pendulum, at(scene.clockWindow))
         stage.addView(hands, at(scene.clockFace))

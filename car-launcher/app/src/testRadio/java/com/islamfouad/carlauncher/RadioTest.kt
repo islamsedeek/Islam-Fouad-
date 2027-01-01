@@ -166,6 +166,22 @@ class RadioTest {
         Stations.stop()
     }
 
+    @Test fun theWallIsWholeWithTheLampsOut() {
+        RuntimeEnvironment.getApplication().getSharedPreferences("launcher", 0).edit().putInt("light", 0).commit()
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get(); settle()
+        val room = views(a.window.decorView).filterIsInstance<Room>().single()
+        shadowOf(room).clearWasInvalidated()
+        a.tap("ساعة الحائط")
+        assertEquals(true, shadowOf(room).wasInvalidated()) // nothing else moves it in the dark
+        repeat(30) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50)) }
+        a.shot("clock_dark")
+        val p = android.graphics.BitmapFactory.decodeFile("build/shots/clock_dark.png")
+        for (x in listOf(.05f, .2f, .8f, .95f)) { // plaster has a texture everywhere
+            val seen = (0 until 60).map { p.getPixel((p.width * x).toInt() + it, p.height / 4) }.toSet()
+            assertEquals("$x", true, seen.size > 3)
+        }
+    }
+
     @Test fun handsShowTheTime() {
         val t = java.util.Calendar.getInstance().apply { set(2027, 0, 1, 15, 30, 0) }
         assertEquals(105f to 180f, handAngles(t)) // half past three
