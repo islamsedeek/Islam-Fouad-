@@ -17,13 +17,14 @@ android {
         applicationId = "com.islamfouad.carlauncher"
         minSdk = 26
         targetSdk = 29 // the head unit really runs Android 10
-        versionCode = 21
-        versionName = "1.20"
+        versionCode = 22
+        versionName = "1.21"
     }
     flavorDimensions += "device"
     productFlavors {
         create("car") { dimension = "device" }
         create("phone") { dimension = "device"; applicationIdSuffix = ".phone" }
+        create("radio") { dimension = "device"; applicationIdSuffix = ".radio" } // the radio alone, across a phone's screen
     }
     signingConfigs {
         if (keyFile.exists()) create("release") {

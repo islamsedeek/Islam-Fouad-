@@ -15,7 +15,7 @@ Open this folder in Android Studio, or with the Android SDK installed:
 
 ```
 gradle testCarDebugUnitTest testPhoneDebugUnitTest   # tests; screenshots go to app/build/shots
-gradle assembleCarRelease assemblePhoneRelease     # needs keystore.properties
+gradle assembleCarRelease assemblePhoneRelease assembleRadioRelease     # needs keystore.properties
 gradle assembleDebug       # works without a key
 ```
 

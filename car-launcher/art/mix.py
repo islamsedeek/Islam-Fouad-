@@ -9,7 +9,7 @@ from PIL import Image
 
 mode, folder = sys.argv[1:3]
 s = np.load(f"{folder}/{mode}.npz")
-room, left, right = s["room"] * .68, s["left"] * 2.3, s["right"] * 2.3
+room, left, right = s["room"] * .26, s["left"] * 2.3, s["right"] * 2.3
 LOW = .03
 
 def screen(x):  # a soft shoulder keeps the wall behind the flames from burning out
@@ -17,7 +17,7 @@ def screen(x):  # a soft shoulder keeps the wall behind the flames from burning 
     return np.where(x <= .0031308, x * 12.92, 1.055 * np.clip(x, 0, 1) ** (1 / 2.4) - .055)
 
 low = screen(room + LOW * (left + right))
-pictures = {"dark": screen(room * 2.2), "low": low,
+pictures = {"dark": screen(room * 1.5), "low": low,
             "left": screen(room + left + LOW * right) - low, "right": screen(room + LOW * left + right) - low}
 rng = np.random.default_rng(1)
 for name, x in pictures.items():

@@ -78,6 +78,7 @@ class MainActivity : Activity() {
     private lateinit var root: FrameLayout
     private lateinit var stations: Stations
     private var tall = false // a phone held upright
+    private val radioOnly by lazy { resources.getBoolean(R.bool.radio_only) }
     private val phone by lazy { resources.getBoolean(R.bool.phone) }
     private lateinit var p: Palette
     private var k = 1f // screen pixels per design pixel; the design is 1280 wide
@@ -117,6 +118,12 @@ class MainActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         p = look.palette(hour())
+        if (radioOnly) {
+            page = RADIO
+            if (android.os.Build.VERSION.SDK_INT >= 28) window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
         look.moveOldWall(wallpaperFile.exists())
         root = FrameLayout(this).apply { layoutDirection = View.LAYOUT_DIRECTION_RTL }
         val behind = FrameLayout(this)
@@ -187,7 +194,7 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (page == WALLS) open(LOOK)
-        else if (page != HOME) open(HOME)
+        else if (page != HOME && !radioOnly) open(HOME)
         else if (phone) moveTaskToBack(true) // closing would stop the radio. A home screen has nowhere further back to go.
     }
 
@@ -282,13 +289,17 @@ class MainActivity : Activity() {
     private fun build() {
         if (root.width == 0 || root.height == 0) return
         tall = root.height > root.width
-        k = if (tall) root.width / 640f else minOf(root.width / 1280f, root.height / 640f)
+        k = if (tall) root.width / 640f else minOf(root.width / 1280f, root.height / (if (radioOnly) 600f else 640f))
         wallpaper = if (page == RADIO) null else picture(look.wall(if (page != WALLS) page else if (wallTab == ALL_TABS) LOOK else wallTab))
         p = look.palette(hour()).let { if (wallpaper == null) it else onPhoto(it) }
         window.statusBarColor = p.bg
         window.navigationBarColor = p.bg
         root.systemUiVisibility = if (look.isLight(hour()))
             View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0
+        // The room fills the whole screen. A swipe from the edge brings Android's bars back for a moment.
+        if (radioOnly) root.systemUiVisibility = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
         clock = null; half = null; date = null; hijri = null; countdown = null
         song = null; artist = null; cover = null; playButton = null
 
@@ -303,7 +314,7 @@ class MainActivity : Activity() {
         }
         val scene = if (page == RADIO) Scene(root.width, root.height, k, tall) else null
         scene?.let(::addRoom)
-        val page = column().apply { setPadding(px(24), px(16), px(24), px(20)) }
+        val page = column().apply { setPadding(px(24), px(if (radioOnly) 2 else 16), px(24), px(20)) }
         page.addView(tabs(), size(MATCH_PARENT, px(60)))
         page.space(16)
         if (tall && picking != null) {
@@ -327,7 +338,7 @@ class MainActivity : Activity() {
 
     /** The wall, the shelf and the radio. The left lamp turns the light up, and the right one down until both are out. */
     private fun addRoom(scene: Scene) {
-        val step = prefs.getInt("light", 4)
+        val step = prefs.getInt("light", 3)
         val lit = step > 0
         fun load(id: Int) = roomPictures.getOrPut(id) { BitmapFactory.decodeResource(resources, id) }
         val (dark, low, left, right) = if (scene.tall) listOf(R.drawable.room_tall_dark, R.drawable.room_tall_low, R.drawable.room_tall_left, R.drawable.room_tall_right)
@@ -339,19 +350,32 @@ class MainActivity : Activity() {
             root.addView(View(this).apply {
                 contentDescription = turn.second
                 tap {
-                    val now = prefs.getInt("light", 4)
+                    val now = prefs.getInt("light", 3)
                     val next = (now + turn.first).coerceIn(0, BRIGHTEST)
                     prefs.edit().putInt("light", next).apply()
-                    if (now == 0 || next == 0) build() else room.step = next
+                    if (now == 0 || next == 0) build() else {
+                        room.step = next
+                        shade(next)
+                    }
                 }
             }, at(place))
+        }
+    }
+
+    /** The dial, the columns and the keys stand in the same light as the room. A lit dial needs less of it. */
+    private val shaded = mutableListOf<Pair<View, Float>>()
+
+    private fun shade(step: Int) = shaded.forEach { (v, share) ->
+        v.foreground = GradientDrawable().apply {
+            setColor(((SHADE[step] * share * 255).toInt() shl 24) or 0x120a05)
+            cornerRadius = 12 * k
         }
     }
 
     private fun pickNote() = picking?.let { "اختار تطبيق لزر ${it.label ?: "الاختصار"}" }
 
     private fun tabs() = row().apply {
-        TABS.forEachIndexed { i, name ->
+        if (!radioOnly) TABS.forEachIndexed { i, name ->
             val on = (if (page == WALLS) LOOK else page) == i && picking == null
             addView(text(name, if (tall) 21 else 25, R.font.cairo_bold, if (on) p.on else p.text).apply {
                 isDuplicateParentStateEnabled = false
@@ -368,8 +392,9 @@ class MainActivity : Activity() {
         if (note != null) addView(text(note, 26, R.font.cairo_bold), size(0, -2, 1f).apply { marginStart = px(14) })
         else addView(View(context), size(0, 1, 1f))
         if (page != HOME && page != PRAY) { // the clock stays visible on every page
-            clock = text("", 34, R.font.cairo_extrabold)
-            half = text("", 24, R.font.cairo_bold, p.muted)
+            val onWall = page == RADIO // always dim, whatever the theme
+            clock = text("", if (radioOnly) 28 else 34, R.font.cairo_extrabold, if (onWall) 0xfff4e6c8.toInt() else p.text)
+            half = text("", if (radioOnly) 20 else 24, R.font.cairo_bold, if (onWall) 0xffc9b48e.toInt() else p.muted)
             addView(clock, wrap()); space(8); addView(half, wrap())
         }
     }
@@ -737,6 +762,8 @@ class MainActivity : Activity() {
         val widths = if (tall) channels.map { 1f } else text("", 20, R.font.cairo_extrabold).paint.let { pen -> channels.map { pen.measureText(it) + 14 * k } }
         val marks = widths.indices.map { i -> (widths.take(i).sum() + widths[i] / 2) / widths.sum() }
         fun full() = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
+        fun put(v: View, place: android.graphics.RectF, share: Float) { shaded += v to share; root.addView(v, at(place)) }
+        shaded.clear()
         val title = text(if (now == 0) STATION else channels[now], if (tall) 31 else 35, R.font.cairo_extrabold, INK)
         val status = text(when {
             Stations.state == RadioState.CONNECTING -> "جاري التشغيل…"
@@ -749,7 +776,7 @@ class MainActivity : Activity() {
             else -> "محتاجة إنترنت"
         }, if (tall) 17 else 19, R.font.cairo_bold, INK)
 
-        root.addView(FrameLayout(this).apply {
+        put(FrameLayout(this).apply {
             addView(Dial(context, k, marks, now, radioOn, resources.getFont(R.font.cairo_bold)), full())
             addView(column().apply {
                 addView(row().apply {
@@ -782,15 +809,15 @@ class MainActivity : Activity() {
                     }
                 }, size(MATCH_PARENT, px(168)))
             }, full())
-        }, at(scene.dial))
+        }, scene.dial, if (radioOn) .45f else 1f)
 
-        root.addView(FrameLayout(this).apply {
+        put(FrameLayout(this).apply {
             // Ivory like the knobs: softer than white at night, and darker while the radio is off.
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 if (radioOn) intArrayOf(0xffe9dcc2.toInt(), 0xfffdf3de.toInt(), 0xffe3d0ac.toInt()) else intArrayOf(0xff85795f.toInt(), 0xffa5967a.toInt(), 0xff887a60.toInt()))
                 .apply { cornerRadius = 11 * k }
             addView(Equalizer(context, k, 0xffa83208.toInt(), ::soundNow) { lamp.level = it }, full().apply { setMargins(px(14), px(8), px(14), px(5)) })
-        }, at(scene.speaker))
+        }, scene.speaker, if (radioOn) .7f else 1f)
 
         fun LinearLayout.push(s: String, weight: Float, down: Boolean = false, size: Int = 19, action: () -> Unit) =
             addView(text(s, size, R.font.cairo_extrabold, INK).apply {
@@ -801,6 +828,7 @@ class MainActivity : Activity() {
                 background = key(k, down)
                 setPadding(px(6), 0, px(6), px(4))
                 tap(action)
+                shaded += this to .9f
             }, size(0, MATCH_PARENT, weight))
 
         root.addView(row().apply {
@@ -810,7 +838,7 @@ class MainActivity : Activity() {
                     build()
                 }
                 space(8)
-            } else if (!tall) addView(View(context), size(0, 1, .7f))
+            } else if (!tall && now > 0) addView(View(context), size(0, 1, .7f))
             push(if (radioOn) "وقّف" else "شغّل", 1f, radioOn, if (tall) 32 else 27) { power() }
             if (now == 0 && !tall) {
                 space(8)
@@ -837,6 +865,7 @@ class MainActivity : Activity() {
                 tap { step(knob.first) }
             }, at(place))
         }
+        shade(prefs.getInt("light", 3))
     }
 
     private fun askStation() {

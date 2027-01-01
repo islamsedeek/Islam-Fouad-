@@ -472,7 +472,7 @@ class LauncherTest {
     @Test fun theLampsTurnTheLightUpAndDown() {
         val a = start()
         a.tap("الإذاعة")
-        fun light() = prefs.getInt("light", 4)
+        fun light() = prefs.getInt("light", 3)
         fun lamps() = views(a.content()).filterIsInstance<Room>().single().step
         repeat(3) { a.tap("زوّد النور") }
         assertEquals(BRIGHTEST, light()); assertEquals(BRIGHTEST, lamps())

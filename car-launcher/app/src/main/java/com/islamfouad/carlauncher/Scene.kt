@@ -45,6 +45,10 @@ fun flame(s: Float): Float {
 
 /** The steps of the lamps' light. At 0 they are out. */
 const val BRIGHTEST = 5
+/** The room is dim by itself, and each step adds more light than the one before. */
+private val STRENGTH = floatArrayOf(0f, .14f, .29f, .48f, .72f, 1f)
+/** How much of a part of the radio the dark hides at each step. */
+val SHADE = floatArrayOf(.42f, .38f, .32f, .23f, .11f, 0f)
 
 /** The room. With [lights], what each lamp adds to [base], the flames burn; without, the lamps are out. */
 class Room(c: Context, private val scene: Scene, private val base: Bitmap, private val lights: List<Bitmap>) : View(c) {
@@ -82,7 +86,7 @@ class Room(c: Context, private val scene: Scene, private val base: Bitmap, priva
         val now = SystemClock.uptimeMillis() % 1_000_000 / 1000f * .62f // calmer than a real flame, as the driver asked
         val times = scene.lamps.indices.map { now + it * 37.3f } // the two never move together
         lights.forEachIndexed { i, light ->
-            add.alpha = ((flame(times[i]) - .2f) / .8f * step / BRIGHTEST * 255).toInt()
+            add.alpha = ((flame(times[i]) - .2f) / .8f * STRENGTH[step] * 255).toInt()
             c.drawBitmap(light, null, scene.picture, add)
         }
         scene.lamps.forEachIndexed { i, l -> flameIn(c, l, times[i]) }

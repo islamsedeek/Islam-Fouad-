@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">الإذاعة المصرية</string>
+    <bool name="phone">true</bool>
+    <bool name="radio_only">true</bool>
+</resources>
