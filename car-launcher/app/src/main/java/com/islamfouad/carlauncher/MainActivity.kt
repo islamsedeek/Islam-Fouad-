@@ -306,7 +306,7 @@ class MainActivity : Activity() {
     // ---- Page ----
 
     private fun build() {
-        if (root.width == 0 || root.height == 0) return
+        if (root.width == 0 || root.height == 0 || pulling) return
         tall = root.height > root.width
         k = if (tall) root.width / 640f else minOf(root.width / 1280f, root.height / (if (radioOnly) 600f else 640f))
         wallpaper = if (page == RADIO) null else picture(look.wall(if (page != WALLS) page else if (wallTab == ALL_TABS) LOOK else wallTab))
@@ -727,6 +727,7 @@ class MainActivity : Activity() {
     // ---- The radio: the Quran station first, then the others ----
 
     private val channels = listOf("القرآن الكريم") + STATIONS.map { it.name }
+    private val dialNames = listOf("القرآن الكريم") + STATIONS.map { it.short }
     private val radioOn get() = RadioService.on || Stations.station != null
     private val tuned get() = when {
         Stations.station != null -> 1 + STATIONS.indexOf(Stations.station)
@@ -740,6 +741,9 @@ class MainActivity : Activity() {
         askMeasure()
         build()
     }
+
+    private var needle = -1f
+    private var pulling = false // a page drawn again would drop the needle from under the finger
 
     private fun step(by: Int) = tune((tuned + by).mod(channels.size))
 
@@ -788,12 +792,12 @@ class MainActivity : Activity() {
         val now = tuned
         val lamp = Lamp(this, playing)
         // Long names get more of the scale. On a phone they are on keys, so the marks are even.
-        val widths = if (tall) channels.map { 1f } else text("", 20, R.font.cairo_extrabold).paint.let { pen -> channels.map { pen.measureText(it) + 14 * k } }
+        val widths = if (tall) channels.map { 1f } else text("", 19, R.font.cairo_extrabold).paint.let { pen -> dialNames.map { pen.measureText(it) + 12 * k } }
         val marks = widths.indices.map { i -> (widths.take(i).sum() + widths[i] / 2) / widths.sum() }
         fun full() = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
         fun put(v: View, place: android.graphics.RectF, share: Float) { shaded += v to share; root.addView(v, at(place)) }
         shaded.clear()
-        val title = text(if (now == 0) STATION else channels[now], if (tall) 31 else 35, R.font.cairo_extrabold, INK)
+        val title = text(if (now == 0) STATION else channels[now], if (tall) 29 else 35, R.font.cairo_extrabold, INK)
         val status = text(when {
             Stations.state == RadioState.CONNECTING -> "جاري التشغيل…"
             RadioService.state == RadioState.CONNECTING && RadioService.problem != null -> "بحاول تاني: ${RadioService.problem}"
@@ -805,8 +809,18 @@ class MainActivity : Activity() {
             else -> "محتاجة إنترنت"
         }, if (tall) 17 else 19, R.font.cairo_bold, INK)
 
-        put(FrameLayout(this).apply {
-            addView(Dial(context, k, marks, now, radioOn, resources.getFont(R.font.cairo_bold)), full())
+        if (needle < 0) needle = marks[now]
+        val dial = Dial(this, k, marks, needle, radioOn, resources.getFont(R.font.cairo_bold)) { needle = it }
+        dial.slideTo(marks[now])
+        put(TuningGlass(this) { place, left ->
+            val near = marks.indices.minByOrNull { kotlin.math.abs(marks[it] - place) }!!
+            pulling = !left
+            dial.needle = place
+            title.text = if (near == 0) STATION else channels[near]
+            status.text = ""
+            if (left) if (near == now && radioOn) build() else tune(near)
+        }.apply {
+            addView(dial, full())
             addView(column().apply {
                 addView(row().apply {
                     setPadding(px(30), 0, px(20), 0)
@@ -825,8 +839,9 @@ class MainActivity : Activity() {
                 if (tall) addView(View(context), size(1, px(138))) // the names are on keys below
                 else addView(row().apply {
                     layoutDirection = View.LAYOUT_DIRECTION_LTR // like the scale of a real radio
-                    channels.forEachIndexed { i, name ->
-                        addView(text(name, 20, R.font.cairo_extrabold, INK).apply {
+                    dialNames.forEachIndexed { i, name ->
+                        addView(text(name, 19, R.font.cairo_extrabold, INK).apply {
+                            contentDescription = channels[i]
                             isDuplicateParentStateEnabled = false
                             setTextColor(states(if (i == now) 0xffa81f06.toInt() else INK, INK))
                             gravity = Gravity.CENTER_HORIZONTAL
@@ -876,12 +891,12 @@ class MainActivity : Activity() {
         }, at(scene.keys))
 
         if (tall) root.addView(column().apply {
-            (listOf(listOf(0)) + (1 until channels.size).chunked(2)).forEachIndexed { n, line ->
+            channels.indices.chunked(2).forEachIndexed { n, line ->
                 if (n > 0) space(10)
                 addView(row().apply {
                     line.forEachIndexed { m, i ->
                         if (m > 0) space(10)
-                        push(channels[i], 1f, i == now, 22) { tune(i) }
+                        push(dialNames[i], 1f, i == now, 22) { tune(i) }
                     }
                 }, size(MATCH_PARENT, 0, 1f))
             }

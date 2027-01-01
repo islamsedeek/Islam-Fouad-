@@ -68,6 +68,7 @@ worn = textured(material("worn", (.3, .27, .24), .45, 1), (.36, .32, .28), (.33,
 plate = material("plate", (.045, .038, .032), .42, .4)
 chrome = material("chrome", (.82, .78, .72), .16, 1)
 copper = material("copper", (.72, .31, .14), .28, 1)
+nickel = material("nickel", (.80, .77, .72), .2, 1)
 ivory = material("ivory", (.84, .75, .58), .22, 0, Coat_Weight=.6)
 hole = material("hole", (.02, .014, .01), .7)
 brass = textured(material("brass", (.7, .42, .14), .3, 1), (.74, .45, .15), (.36, .18, .05), 3, low=.45, high=.75, rough=(.25, .5))
@@ -148,7 +149,7 @@ slab("speaker", SPEAKER, 12, -4, 10, hole)
 frame("speaker trim", (SPEAKER[0] - 2, SPEAKER[1] - 2, SPEAKER[2] + 2, SPEAKER[3] + 2), 14, 4, -5, copper)
 for x, z in KNOBS:
     at = (x * P, 0, z * P); r = (KNOB - 5) * P
-    lathe("knob", [(r, 0), (r, .26), (r * .96, .31), (r * .80, .33), (0, .33)], at, copper, "y", 288, 48)
+    lathe("knob", [(r, 0), (r, .26), (r * .96, .31), (r * .80, .33), (0, .33)], at, nickel, "y", 288, 48)
     lathe("cap", [(r * .79, .30), (r * .79, .44), (r * .77, .49), (r * .71, .525), (r * .5, .545), (0, .55)], at, ivory, "y")
 
 # The lamps, standing off the wall on a hook. [u] is a hundredth of their height, as in the drawn lamp.

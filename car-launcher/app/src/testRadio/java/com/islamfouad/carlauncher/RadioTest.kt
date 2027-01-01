@@ -53,12 +53,36 @@ class RadioTest {
         assertEquals("صوت العرب", Stations.station?.name)
         a.tap("المحطة التالية")
         assertEquals("راديو التعليمية", Stations.station?.name)
+        a.tap("المحطة التالية")
+        assertEquals("دراما FM والبرنامج الثقافي", Stations.station?.name)
         a.shot("radio_only_on")
+        for (v in views(a.window.decorView)) if (v is TextView && v.width > 0 && v.lineCount > 0)
+            assertEquals("cut: ${v.text}", 0, v.layout.getEllipsisCount(v.lineCount - 1))
         a.onBackPressed() // goes on playing behind other apps
         assertEquals(false, a.isFinishing)
-        assertEquals("راديو التعليمية", Stations.station?.name)
+        assertEquals("دراما FM والبرنامج الثقافي", Stations.station?.name)
         a.tap("وقّف")
         assertEquals(null, Stations.station)
+    }
+
+    @Test fun theNeedleCanBePulledToAStation() {
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get(); settle()
+        val w = a.window.decorView
+        fun at(name: String) = a.find(name).let { v -> IntArray(2).also(v::getLocationInWindow).let { it[0] + v.width / 2f to it[1] + v.height * .7f } }
+        val (x0, y) = at("القرآن الكريم"); val (x1, _) = at("صوت العرب")
+        fun touch(action: Int, x: Float) = android.view.MotionEvent.obtain(0, 10, action, x, y, 0).let { w.dispatchTouchEvent(it); it.recycle() }
+        touch(0, x0)
+        for (i in 1..10) touch(2, x0 + (x1 + 12 - x0) * i / 10)
+        assertEquals(null, Stations.station) // not before the finger leaves
+        a.shot("needle_pulled")
+        touch(1, x1 + 12); settle()
+        assertEquals("صوت العرب", Stations.station?.name)
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(600))
+        val dial = views(w).filterIsInstance<Dial>().single()
+        assertEquals(x1, IntArray(2).also(dial::getLocationInWindow)[0] + dial.needle * dial.width, 3f)
+        touch(0, x0); touch(1, x0); settle() // a tap still works
+        assertEquals(true, RadioService.on || shadowOf(RuntimeEnvironment.getApplication()).nextStartedService != null)
+        Stations.stop()
     }
 
     @Test fun asksForNoMoreThanItNeeds() {

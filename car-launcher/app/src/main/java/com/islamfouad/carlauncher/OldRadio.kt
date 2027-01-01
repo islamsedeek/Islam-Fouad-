@@ -1,5 +1,6 @@
 package com.islamfouad.carlauncher
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -13,15 +14,39 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.StateListDrawable
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
+import android.widget.FrameLayout
+import kotlin.math.abs
 
 // The parts of the old radio that change: its dial with the needle, and its keys. The rest is in the picture of the room.
 
 const val INK = 0xff2c180d.toInt()
 const val NEEDLE = 0xffd93a10.toInt()
 
-/** The glass with its scale. It lights up while the radio is on, and the needle stands at [at] of the [marks], which are parts of the width. */
-class Dial(c: Context, private val k: Float, private val marks: List<Float>, private val at: Int, private val lit: Boolean, face: Typeface) : View(c) {
+/** The glass with its scale. It lights up while the radio is on, and the needle stands at [needle], a part of the width as the [marks] are. */
+class Dial(c: Context, private val k: Float, private val marks: List<Float>, needle: Float, private val lit: Boolean, face: Typeface, private val moved: (Float) -> Unit) : View(c) {
+    var needle = needle
+        set(v) { field = v; moved(v); invalidate() }
+    private var slide: ValueAnimator? = null
+
+    /** The needle runs along the scale to its new place. */
+    fun slideTo(to: Float) {
+        slide?.cancel()
+        if (to == needle) return
+        slide = ValueAnimator.ofFloat(needle, to).apply {
+            duration = 350
+            addUpdateListener { needle = it.animatedValue as Float }
+            start()
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        slide?.cancel()
+        super.onDetachedFromWindow()
+    }
+
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG)
     private val digits = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = face; textAlign = Paint.Align.CENTER }
@@ -60,7 +85,7 @@ class Dial(c: Context, private val k: Float, private val marks: List<Float>, pri
         rail(top + 80 * k, 16 * k)
 
         // The needle: an orange grip, a long thin pointer and a metal slide at the bottom.
-        val x = marks[at] * w
+        val x = needle * w
         line.color = 0x45000000
         c.drawRect(x + 2 * k, top + 8 * k, x + 7 * k, h - 24 * k, line)
         line.color = NEEDLE
@@ -87,6 +112,33 @@ class Dial(c: Context, private val k: Float, private val marks: List<Float>, pri
         }
         c.restore()
         line.style = Paint.Style.FILL
+    }
+}
+
+/** Lets a finger pull the needle along the scale. Taps still reach the names. [pull] gets the place, and whether the finger has left. */
+class TuningGlass(c: Context, private val pull: (Float, Boolean) -> Unit) : FrameLayout(c) {
+    private val slop = ViewConfiguration.get(c).scaledTouchSlop
+    private var from = 0f
+    private var pulling = false
+
+    private fun place(e: MotionEvent) = (e.x / width).coerceIn(.02f, .98f)
+
+    override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) { from = e.x; pulling = false }
+        if (e.actionMasked == MotionEvent.ACTION_MOVE && abs(e.x - from) > slop) pulling = true
+        return pulling
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> from = e.x // on the empty part of the glass
+            MotionEvent.ACTION_MOVE -> {
+                if (abs(e.x - from) > slop) pulling = true
+                if (pulling) pull(place(e), false)
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (pulling) { pulling = false; pull(place(e), true) }
+        }
+        return true
     }
 }
 

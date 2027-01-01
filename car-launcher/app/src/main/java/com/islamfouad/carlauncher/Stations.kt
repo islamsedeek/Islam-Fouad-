@@ -22,8 +22,8 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 
-/** [video] is how the broadcaster's player knows the station, as written on its page. */
-class Station(val name: String, page: Int, val video: String) {
+/** [video] is how the broadcaster's player knows the station, as written on its page, and [short] is its name on the dial. */
+class Station(val name: String, page: Int, val video: String, val short: String = name) {
     val url = "https://www.maspero.eg/stream/$page"
 }
 
@@ -31,7 +31,8 @@ class Station(val name: String, page: Int, val video: String) {
 val STATIONS = listOf(
     Station("البرنامج العام", 10, "x8n6dt3"), Station("الشباب والرياضة", 11, "x8n6dzo"),
     Station("الشرق الأوسط", 16, "x8n6drt"), Station("راديو مصر", 8, "x8n6dpk"),
-    Station("صوت العرب", 9, "x8n6dqq"), Station("راديو التعليمية", 24, "xakfzv2"),
+    Station("صوت العرب", 9, "x8n6dqq"), Station("راديو التعليمية", 24, "xakfzv2", "التعليمية"),
+    Station("دراما FM والبرنامج الثقافي", 12, "x8n6eci", "دراما FM"),
 )
 
 fun isOfficial(u: Uri) = u.scheme == "https" && (u.host == "maspero.eg" || u.host == "www.maspero.eg")
