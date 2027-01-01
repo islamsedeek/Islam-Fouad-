@@ -25,14 +25,15 @@ private const val STEP_MS = 50
 private const val FFT = 1024
 
 /** Columns of the equalizer, from deep tones to thin ones. */
-const val BANDS = 24
+const val BANDS = 48
 private val SILENCE = FloatArray(BANDS)
 private fun tone(band: Int) = 100f * 70f.pow(band / (BANDS - 1f)) // 100 Hz to 7 kHz, in equal steps to the ear
 
 /** The height of each column, 0 to 1, from the strength of each frequency. Thin tones are weaker in any voice, so they get a lift. */
 fun columns(strength: FloatArray, hzPerBin: Float) = FloatArray(BANDS) { b ->
-    val low = tone(b) / 1.1f / hzPerBin
-    val high = tone(b) * 1.1f / hzPerBin
+    val edge = 70f.pow(.5f / (BANDS - 1)) // half the way to the next column
+    val low = tone(b) / edge / hzPerBin
+    val high = tone(b) * edge / hzPerBin
     var top = 0f
     for (at in listOf(low, (low + high) / 2, high)) {
         val i = at.toInt()
@@ -172,15 +173,15 @@ class Equalizer(c: Context, private val k: Float, private val color: Int, privat
     }
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
-        paint.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), color, color and 0x33ffffff, Shader.TileMode.CLAMP)
+        paint.shader = LinearGradient(0f, h * .32f, 0f, h * 1.15f, color, color and 0x33ffffff, Shader.TileMode.CLAMP)
     }
 
     override fun onDraw(c: Canvas) {
         val step = width / BANDS.toFloat()
-        val half = minOf(step * .16f, 5 * k)
+        val half = step * .34f
         shown.forEachIndexed { i, v ->
             val x = (i + .5f) * step
-            c.drawRoundRect(x - half, height - maxOf(2 * half, v * height * .9f), x + half, height.toFloat(), half, half, paint)
+            c.drawRoundRect(x - half, height - maxOf(2 * half, v * height * .68f), x + half, height.toFloat(), 5 * k, 5 * k, paint)
         }
     }
 }

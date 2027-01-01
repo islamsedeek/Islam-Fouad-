@@ -408,7 +408,7 @@ class LauncherTest {
         a.tap("الرئيسية"); a.tap("الإذاعة")
         assertEquals(null, a.label("اضغط هنا علشان المؤشر يتحرك مع الصوت"))
         views(a.content()).filterIsInstance<Equalizer>().single().let { e ->
-            val voice = FloatArray(BANDS) { i -> (.5 + .3 * Math.sin(i * .6) - .012 * i + .1 * Math.sin(i * 2.3)).toFloat() }
+            val voice = FloatArray(BANDS) { i -> (.5 + .3 * Math.sin(i * .3) - .006 * i + .1 * Math.sin(i * 2.3)).toFloat() }
             repeat(30) { e.move(voice) }
         }
         a.shot("radio_stations")
@@ -461,8 +461,8 @@ class LauncherTest {
         fun highest(ms: Long) = tap.at(ms).run { indices.maxByOrNull { this[it] }!! }
         assertEquals(0f, tap.at(10).maxOrNull())
         assertEquals(true, tap.at(60).maxOrNull()!! > .7f)
-        assertEquals(4, highest(60)) // 200 Hz
-        assertEquals(18, highest(110)) // 3 kHz
+        assertEquals(true, highest(60) in 7..9) // 200 Hz; one step of measuring is wider than a column here
+        assertEquals(true, highest(110) in 37..38) // 3 kHz
         assertEquals(0f, tap.at(500).maxOrNull()) // not decoded yet
     }
 

@@ -708,7 +708,7 @@ class MainActivity : Activity() {
                     }, size(0, MATCH_PARENT, 1f))
                 }
             }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        }, size(MATCH_PARENT, px(118)))
+        }, size(MATCH_PARENT, px(138)))
         space(12)
         fun link(s: String, action: () -> Unit) = text(s, 20, R.font.cairo_bold, gold).apply {
             isDuplicateParentStateEnabled = false
