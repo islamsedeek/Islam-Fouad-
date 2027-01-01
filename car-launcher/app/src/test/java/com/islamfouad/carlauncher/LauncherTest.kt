@@ -391,5 +391,23 @@ class LauncherTest {
         assertEquals(app, Shortcuts(prefs).find(SLOTS.first { it.id == "mushaf" }, listOf(app)))
     }
 
+    @Test fun otherStationsOpenTheirOfficialPage() {
+        val a = start()
+        a.tap("الإذاعة")
+        a.tap("الشرق الأوسط")
+        val sent = shadowOf(a).nextStartedActivity
+        assertEquals(StationActivity::class.java.name, sent.component!!.className)
+        val page = Robolectric.buildActivity(StationActivity::class.java, sent).setup()
+        val web = views(page.get().window.decorView).filterIsInstance<android.webkit.WebView>().single()
+        assertEquals("https://www.maspero.eg/stream/16", shadowOf(web).lastLoadedUrl)
+        a.tap("الرئيسية"); a.tap("الإذاعة")
+        a.shot("radio_stations")
+        a.tap("وقّف الشرق الأوسط")
+        assertEquals(null, StationActivity.playing)
+        assertEquals(true, page.get().isFinishing)
+        page.destroy()
+        assertEquals(false, isOfficial(android.net.Uri.parse("https://maspero.eg.example.com/")))
+    }
+
     @Test fun digits() = assertEquals("٣:١٥", arabicDigits("3:15"))
 }

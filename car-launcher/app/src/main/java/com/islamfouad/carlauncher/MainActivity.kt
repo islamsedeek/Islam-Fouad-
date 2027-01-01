@@ -598,10 +598,10 @@ class MainActivity : Activity() {
         addView(ImageView(context).apply {
             setImageResource(R.drawable.ic_quran)
             imageTintList = states(gold, gold)
-        }, size(px(96), px(96)))
-        addView(text(STATION, 58, R.font.cairo_extrabold, gold), wrap())
-        addView(text("من القاهرة", 38, R.font.cairo_bold, Color.WHITE), wrap())
-        space(20)
+        }, size(px(76), px(76)))
+        addView(text(STATION, 52, R.font.cairo_extrabold, gold), wrap())
+        addView(text("من القاهرة", 32, R.font.cairo_bold, Color.WHITE), wrap())
+        space(12)
         addView(text(when (RadioService.state) {
             RadioState.CONNECTING -> "وقّف (جاري الاتصال…)"
             RadioState.PLAYING -> "وقّف"
@@ -614,8 +614,8 @@ class MainActivity : Activity() {
             setPadding(px(60), 0, px(60), 0)
             background = Card(0xff04281d.toInt(), gold, 999f)
             tap { toggleRadio() }
-        }, size(-2, px(80)))
-        space(14)
+        }, size(-2, px(74)))
+        space(10)
         addView(text(when {
             RadioService.state == RadioState.FAILED -> "الإذاعة مش شغّالة: ${RadioService.problem}"
             RadioService.state == RadioState.CONNECTING && RadioService.problem != null -> "بحاول تاني: ${RadioService.problem}"
@@ -625,22 +625,34 @@ class MainActivity : Activity() {
         },
             21, color = 0xffd5e5dc.toInt()), wrap())
         space(6)
+        fun LinearLayout.link(s: String, on: Boolean = false, action: () -> Unit) = addView(text(s, 21, R.font.cairo_bold, gold).apply {
+            isDuplicateParentStateEnabled = false
+            gravity = Gravity.CENTER
+            background = Card(if (on) gold else 0x9904281d.toInt(), gold, 999f)
+            setPadding(px(28), 0, px(28), 0)
+            setTextColor(if (on) states(green, green) else states(gold, green))
+            tap(action)
+        }, size(-2, px(56)))
         addView(row().apply {
             gravity = Gravity.CENTER
-            fun link(s: String, action: () -> Unit) = addView(text(s, 21, R.font.cairo_bold, gold).apply {
-                isDuplicateParentStateEnabled = false
-                gravity = Gravity.CENTER
-                background = Card(0x9904281d.toInt(), gold, 999f)
-                setPadding(px(28), 0, px(28), 0)
-                setTextColor(states(gold, green))
-                tap(action)
-            }, size(-2, px(56)))
             link(if (autoRadio.enabled) "تشتغل لوحدها مع العربية ✓" else "تشغيل تلقائي مع العربية") {
                 autoRadio.enabled = !autoRadio.enabled
                 build()
             }
             space(14)
             link("تغيير رابط البث") { askStation() }
+        }, size(MATCH_PARENT, -2))
+        space(12)
+        addView(row().apply {
+            gravity = Gravity.CENTER
+            addView(text("إذاعات تانية", 21, R.font.cairo_bold, Color.WHITE), wrap())
+            STATIONS.forEach { s ->
+                space(14)
+                val on = StationActivity.playing == s
+                link(if (on) "وقّف ${s.name}" else s.name, on) {
+                    if (on) { StationActivity.close(); build() } else StationActivity.open(this@MainActivity, s)
+                }
+            }
         }, size(MATCH_PARENT, -2))
     }
 
