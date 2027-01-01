@@ -114,7 +114,7 @@ class Stations(private val context: Context, private val holder: FrameLayout) {
         // Small, so the player picks a light stream, but really on screen, so it is allowed to start.
         holder.addView(page, FrameLayout.LayoutParams(480, 480))
         page.loadUrl(s.url)
-        context.startForegroundService(Intent(context, StationService::class.java))
+        context.startInFront(Intent(context, StationService::class.java))
         change(RadioState.CONNECTING)
         handler.postDelayed(look, 1000)
     }
@@ -126,7 +126,7 @@ class Stations(private val context: Context, private val holder: FrameLayout) {
         waited = 0
         quiet = 0
         if (switching) page.evaluateJavascript(switchScript(s.video), null) else page.loadUrl(s.url)
-        context.startForegroundService(Intent(context, StationService::class.java)) // the new name
+        context.startInFront(Intent(context, StationService::class.java)) // the new name
         state = RadioState.CONNECTING
         onChange?.invoke()
     }
@@ -209,13 +209,27 @@ class Stations(private val context: Context, private val holder: FrameLayout) {
         web = null
         now = null
         live = null
-        context.stopService(Intent(context, StationService::class.java))
+        StationService.finish()
         change(to)
     }
 }
 
 /** Keeps Android from closing the launcher to free memory while another app is open. */
 class StationService : Service() {
+    companion object {
+        private var running: StationService? = null
+
+        /** A service stopped before it has shown its notification crashes the app. One still starting ends itself. */
+        fun finish() {
+            running?.stopSelf()
+        }
+    }
+
+    override fun onDestroy() {
+        running = null
+        super.onDestroy()
+    }
+
     override fun onBind(i: Intent?) = null
 
     override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
@@ -224,6 +238,7 @@ class StationService : Service() {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         startForeground(2, Notification.Builder(this, "station").setSmallIcon(R.drawable.ic_radio)
             .setContentTitle(Stations.station?.name ?: "الإذاعة").setContentIntent(open).build())
+        running = this
         if (Stations.station == null) stopSelf()
         return START_NOT_STICKY
     }

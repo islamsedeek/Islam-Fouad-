@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <!-- Only the radio: no prayer times, so no position, and no other players to follow. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" tools:node="remove" />
+    <!-- Needed by phones with a newer Android to play in the background and to show what is playing. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application>
         <activity android:name=".MainActivity" android:screenOrientation="sensorLandscape" />
         <service android:name=".MediaAccess" tools:node="remove" />

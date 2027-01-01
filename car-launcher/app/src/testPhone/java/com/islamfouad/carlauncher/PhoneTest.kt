@@ -21,7 +21,7 @@ import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [29, 34], qualifiers = "w411dp-h820dp-port-420dpi")
+@Config(sdk = [29, 35], qualifiers = "w411dp-h820dp-port-420dpi")
 class PhoneTest {
     private fun settle() = repeat(8) { Thread.sleep(50); shadowOf(Looper.getMainLooper()).idle() }
     private fun views(v: View): List<View> = listOf(v) + if (v is ViewGroup) (0 until v.childCount).flatMap { views(v.getChildAt(it)) } else emptyList()

@@ -129,6 +129,7 @@ class MainActivity : Activity() {
         val behind = FrameLayout(this)
         stations = Stations(this, behind)
         setContentView(FrameLayout(this).apply {
+            keepClearOfBars(this)
             addView(behind, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(root, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         })
@@ -146,6 +147,24 @@ class MainActivity : Activity() {
         RadioService.onStep = ::step
         autoRadio.start()
         reloadApps()
+    }
+
+    /** From Android 15 on, apps are drawn under the clock and the navigation bar, so make room for them. */
+    private fun keepClearOfBars(v: View) {
+        if (!phone || radioOnly || android.os.Build.VERSION.SDK_INT < 35) return
+        v.setOnApplyWindowInsetsListener { _, all ->
+            val bars = all.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            android.view.WindowInsets.CONSUMED
+        }
+    }
+
+    override fun onWindowFocusChanged(has: Boolean) {
+        super.onWindowFocusChanged(has)
+        if (has && radioOnly && android.os.Build.VERSION.SDK_INT >= 30) window.insetsController?.run {
+            systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(android.view.WindowInsets.Type.systemBars())
+        }
     }
 
     override fun onStart() {
@@ -305,6 +324,7 @@ class MainActivity : Activity() {
 
         root.removeAllViews()
         root.background = ColorDrawable(p.bg)
+        (root.parent as? View)?.setBackgroundColor(p.bg)
         wallpaper?.let {
             root.addView(ImageView(this).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
@@ -716,7 +736,8 @@ class MainActivity : Activity() {
 
     private fun tune(i: Int) {
         prefs.edit().putInt("tuned", i).apply()
-        if (i > 0) { stations.play(STATIONS[i - 1]); askMeasure() } else if (!RadioService.on) toggleRadio()
+        if (i > 0) stations.play(STATIONS[i - 1]) else if (!RadioService.on) toggleRadio()
+        askMeasure()
         build()
     }
 
@@ -748,9 +769,17 @@ class MainActivity : Activity() {
 
     /** Android's own question, once. Without a yes the columns still move, but not with the sound. */
     private fun askMeasure() {
-        if (mayMeasure() || prefs.getBoolean("asked_measure", false)) return
-        prefs.edit().putBoolean("asked_measure", true).apply()
-        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), ASK_MEASURE)
+        val ask = mutableListOf<String>()
+        if (tuned > 0 && !mayMeasure() && !prefs.getBoolean("asked_measure", false)) {
+            prefs.edit().putBoolean("asked_measure", true).apply()
+            ask += Manifest.permission.RECORD_AUDIO
+        }
+        // What is playing, in the phone's own list of notifications.
+        if (phone && android.os.Build.VERSION.SDK_INT >= 33 && !prefs.getBoolean("asked_notes", false)) {
+            prefs.edit().putBoolean("asked_notes", true).apply()
+            ask += Manifest.permission.POST_NOTIFICATIONS
+        }
+        if (ask.isNotEmpty()) requestPermissions(ask.toTypedArray(), ASK_MEASURE)
     }
 
     /** Lays what changes on the picture of the radio. */

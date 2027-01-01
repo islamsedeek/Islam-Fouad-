@@ -14,8 +14,16 @@
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <!-- Cleartext is allowed because many radio streams are plain http. -->
+    <!-- The apps page lists what has an icon. Newer versions of Android want that said here. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
     <application
         android:allowBackup="true"
+        android:enableOnBackInvokedCallback="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"

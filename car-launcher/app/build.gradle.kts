@@ -11,20 +11,20 @@ val key = Properties().apply { if (keyFile.exists()) keyFile.inputStream().use {
 
 android {
     namespace = "com.islamfouad.carlauncher"
-    compileSdk = 34
-    buildToolsVersion = "34.0.0"
+    compileSdk = 36
+    buildToolsVersion = "36.0.0"
     defaultConfig {
         applicationId = "com.islamfouad.carlauncher"
         minSdk = 26
         targetSdk = 29 // the head unit really runs Android 10
-        versionCode = 22
-        versionName = "1.21"
+        versionCode = 23
+        versionName = "1.22"
     }
     flavorDimensions += "device"
     productFlavors {
         create("car") { dimension = "device" }
-        create("phone") { dimension = "device"; applicationIdSuffix = ".phone" }
-        create("radio") { dimension = "device"; applicationIdSuffix = ".radio" } // the radio alone, across a phone's screen
+        create("phone") { dimension = "device"; applicationIdSuffix = ".phone"; targetSdk = 36 } // Play Protect blocks apps made for old versions
+        create("radio") { dimension = "device"; applicationIdSuffix = ".radio"; targetSdk = 36 } // the radio alone, across a phone's screen
     }
     signingConfigs {
         if (keyFile.exists()) create("release") {

@@ -38,6 +38,15 @@ import javax.net.ssl.SSLException
 const val STATION = "إذاعة القرآن الكريم"
 const val STATION_URL = "https://stream.radiojar.com/8s5u5tpdtwzuv"
 
+/** Newer versions of Android refuse this to an app that is out of sight, which must not close it. */
+fun Context.startInFront(i: Intent) {
+    try {
+        startForegroundService(i)
+    } catch (e: IllegalStateException) {
+        android.util.Log.w("Radio", "not allowed to start from behind", e)
+    }
+}
+
 enum class RadioState { OFF, CONNECTING, PLAYING, FAILED }
 
 /** Plays the station, and keeps playing while another app such as Maps is open. */
@@ -65,7 +74,7 @@ class RadioService : Service() {
             val i = Intent(c, RadioService::class.java)
             if (on) c.stopService(i) else {
                 Stations.stop()
-                c.startForegroundService(i)
+                c.startInFront(i)
             }
         }
     }
