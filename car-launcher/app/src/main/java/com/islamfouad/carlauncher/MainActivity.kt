@@ -215,6 +215,7 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (page == WALLS) open(LOOK)
+        else if (atClock) look(false)
         else if (page != HOME && !radioOnly) open(HOME)
         else if (phone) moveTaskToBack(true) // closing would stop the radio. A home screen has nowhere further back to go.
     }
@@ -310,7 +311,7 @@ class MainActivity : Activity() {
     private fun build() {
         if (root.width == 0 || root.height == 0 || pulling) return
         tall = root.height > root.width
-        k = if (tall) root.width / 640f else minOf(root.width / 1280f, root.height / (if (radioOnly) 600f else 640f))
+        k = if (tall) root.width / 640f else minOf(root.width / 1280f, root.height / (if (radioOnly) 665f else 640f))
         wallpaper = if (page == RADIO) null else picture(look.wall(if (page != WALLS) page else if (wallTab == ALL_TABS) LOOK else wallTab))
         p = look.palette(hour()).let { if (wallpaper == null) it else onPhoto(it) }
         window.statusBarColor = p.bg
@@ -335,7 +336,10 @@ class MainActivity : Activity() {
                 foreground = ColorDrawable(p.bg and 0xffffff or ((if (look.shape == PLAIN) 0xa0 else 0x48) shl 24)) // keeps text readable
             }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         }
-        val scene = if (page == RADIO) Scene(root.width, root.height, k, tall) else null
+        val scene = if (page == RADIO) Scene(root.width, root.height, k, tall, radioOnly && !tall) else null
+        stage = FrameLayout(this).apply { clipChildren = false }
+        root.clipChildren = false // the camera shows what lies above the stage
+        if (scene != null) root.addView(stage, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         scene?.let(::addRoom)
         val page = column().apply { setPadding(px(24), px(if (radioOnly) 2 else 16), px(24), px(20)) }
         page.addView(tabs(), size(MATCH_PARENT, px(60)))
@@ -348,6 +352,8 @@ class MainActivity : Activity() {
             size(MATCH_PARENT, 0, 1f))
         root.addView(page, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         scene?.let { radio(it) } ?: roomPictures.clear()
+        over = page
+        if (scene?.withClock == true) hangClock(scene)
         showTime()
         showLeft()
         showMedia()
@@ -364,13 +370,21 @@ class MainActivity : Activity() {
         val step = prefs.getInt("light", 3)
         val lit = step > 0
         fun load(id: Int) = roomPictures.getOrPut(id) { BitmapFactory.decodeResource(resources, id) }
-        val (dark, low, left, right) = if (scene.tall) listOf(R.drawable.room_tall_dark, R.drawable.room_tall_low, R.drawable.room_tall_left, R.drawable.room_tall_right)
-        else listOf(R.drawable.room_car_dark, R.drawable.room_car_low, R.drawable.room_car_left, R.drawable.room_car_right)
-        val room = Room(this, scene, load(if (lit) low else dark), if (lit) listOf(load(left), load(right)) else emptyList())
+        fun layer(place: android.graphics.RectF, dark: Int, low: Int, left: Int, right: Int) =
+            Layer(place, load(if (lit) low else dark), if (lit) listOf(load(left), load(right)) else emptyList())
+        val room = Room(this, scene, when {
+            scene.withClock -> listOf(
+                layer(scene.wall, R.drawable.room_wall_dark, R.drawable.room_wall_low, R.drawable.room_wall_left, R.drawable.room_wall_right),
+                layer(scene.front, R.drawable.room_front_dark, R.drawable.room_front_low, R.drawable.room_front_left, R.drawable.room_front_right),
+                layer(scene.clockPicture, R.drawable.room_clock_dark, R.drawable.room_clock_low, R.drawable.room_clock_left, R.drawable.room_clock_right))
+            scene.tall -> listOf(layer(scene.picture, R.drawable.room_tall_dark, R.drawable.room_tall_low, R.drawable.room_tall_left, R.drawable.room_tall_right))
+            else -> listOf(layer(scene.picture, R.drawable.room_car_dark, R.drawable.room_car_low, R.drawable.room_car_left, R.drawable.room_car_right))
+        }, lit)
+        this.room = room
         room.step = step
-        root.addView(room, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        stage.addView(room, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         scene.lamps.zip(listOf(1 to "زوّد النور", -1 to "قلّل النور")).forEach { (place, turn) ->
-            root.addView(View(this).apply {
+            stage.addView(View(this).apply {
                 contentDescription = turn.second
                 tap {
                     val now = prefs.getInt("light", 3)
@@ -385,14 +399,67 @@ class MainActivity : Activity() {
         }
     }
 
+    // ---- The wall clock: a tap on it lifts the camera, and another brings it back to the radio ----
+
+    private lateinit var stage: FrameLayout // what the camera sees: the room and the radio's parts
+    private var room: Room? = null
+    private var over: View? = null // the line above the picture, which stays behind
+    private var atClock = false
+    private val dimmed = mutableListOf<(Float) -> Unit>() // what the lamps light on the clock
+
+    private fun hangClock(scene: Scene) {
+        val hands = ClockHands(this)
+        val pendulum = Pendulum(this, k, roomPictures.getOrPut(R.drawable.pendulum) { BitmapFactory.decodeResource(resources, R.drawable.pendulum) })
+        stage.addView(pendulum, at(scene.clockWindow))
+        stage.addView(hands, at(scene.clockFace))
+        dimmed.clear()
+        dimmed += { hands.bright = it }
+        dimmed += { pendulum.bright = it }
+        shade(prefs.getInt("light", 3))
+        stage.addView(View(this).apply {
+            contentDescription = "ساعة الحائط"
+            tap { look(true) }
+        }, at(scene.clock))
+        if (atClock) look(true, false)
+    }
+
+    /** Moves the camera to the clock, or back to the radio. */
+    private fun look(up: Boolean, slowly: Boolean = true) {
+        atClock = up
+        root.findViewWithTag<View>("back")?.let(root::removeView)
+        if (up) root.addView(View(this).apply {
+            tag = "back"
+            contentDescription = "ارجع للراديو"
+            tap { look(false) }
+        }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        val w = root.width.toFloat(); val h = root.height.toFloat()
+        val zoom = if (up) h / (740 * k) else 1f
+        val x = if (up) w / 2 * (1 - zoom) else 0f
+        val y = if (up) h / 2 - zoom * (h - 884 * k) else 0f
+        stage.pivotX = 0f; stage.pivotY = 0f
+        room?.resting = false
+        if (slowly) {
+            stage.animate().scaleX(zoom).scaleY(zoom).translationX(x).translationY(y).setDuration(1100)
+                .setInterpolator(android.view.animation.AccelerateDecelerateInterpolator())
+                .withEndAction { room?.resting = !atClock }.start()
+            over?.animate()?.alpha(if (up) 0f else 1f)?.setDuration(400)?.start()
+        } else {
+            stage.scaleX = zoom; stage.scaleY = zoom; stage.translationX = x; stage.translationY = y
+            over?.alpha = if (up) 0f else 1f
+        }
+    }
+
     /** The dial, the columns and the keys stand in the same light as the room. A lit dial needs less of it. */
     private val shaded = mutableListOf<Pair<View, Float>>()
 
-    private fun shade(step: Int) = shaded.forEach { (v, share) ->
-        v.foreground = GradientDrawable().apply {
-            setColor(((SHADE[step] * share * 255).toInt() shl 24) or 0x120a05)
-            cornerRadius = 12 * k
+    private fun shade(step: Int) {
+        shaded.forEach { (v, share) ->
+            v.foreground = GradientDrawable().apply {
+                setColor(((SHADE[step] * share * 255).toInt() shl 24) or 0x120a05)
+                cornerRadius = 12 * k
+            }
         }
+        dimmed.forEach { it(1 - 1.4f * SHADE[step]) }
     }
 
     private fun pickNote() = picking?.let { "اختار تطبيق لزر ${it.label ?: "الاختصار"}" }
@@ -818,7 +885,7 @@ class MainActivity : Activity() {
         val widths = if (tall) channels.map { 1f } else text("", 18, R.font.cairo_extrabold).paint.let { pen -> dialNames.map { pen.measureText(it) + 10 * k } }
         val marks = widths.indices.map { i -> (widths.take(i).sum() + widths[i] / 2) / widths.sum() }
         fun full() = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
-        fun put(v: View, place: android.graphics.RectF, share: Float) { shaded += v to share; root.addView(v, at(place)) }
+        fun put(v: View, place: android.graphics.RectF, share: Float) { shaded += v to share; stage.addView(v, at(place)) }
         shaded.clear()
         val title = text(if (now == 0) STATION else channels[now], if (tall) 29 else 35, R.font.cairo_extrabold, INK)
         val status = text(when {
@@ -902,7 +969,7 @@ class MainActivity : Activity() {
                 shaded += this to .9f
             }, size(0, MATCH_PARENT, weight))
 
-        root.addView(row().apply {
+        stage.addView(row().apply {
             if (now == 0 && !tall && !phone) {
                 push(if (autoRadio.enabled) "تلقائي مع العربية ✓" else "تشغيل تلقائي مع العربية", 1.3f, autoRadio.enabled) {
                     autoRadio.enabled = !autoRadio.enabled
@@ -917,7 +984,7 @@ class MainActivity : Activity() {
             } else if (!tall) addView(View(context), size(0, 1, .7f))
         }, at(scene.keys))
 
-        if (tall) root.addView(column().apply {
+        if (tall) stage.addView(column().apply {
             channels.indices.chunked(2).forEachIndexed { n, line ->
                 if (n > 0) space(7)
                 addView(row().apply {
@@ -945,10 +1012,10 @@ class MainActivity : Activity() {
                 if (left) status.postDelayed({ if (volume?.turning == false) status.text = usual }, 1500)
             }.apply { contentDescription = "مقبض الصوت" }
             showVolume()
-            root.addView(tuner, at(scene.caps[0]))
-            root.addView(volume, at(scene.caps[1]))
+            stage.addView(tuner, at(scene.caps[0]))
+            stage.addView(volume, at(scene.caps[1]))
         } else scene.knobs.zip(listOf(-1 to "المحطة السابقة", 1 to "المحطة التالية")).forEach { (place, knob) ->
-            root.addView(View(this).apply {
+            stage.addView(View(this).apply {
                 contentDescription = knob.second
                 background = Card(Color.TRANSPARENT, 0x70ffd76a, 999f)
                 tap { step(knob.first) }

@@ -16,9 +16,9 @@ mode, out = sys.argv[1], sys.argv[2]
 name_out = sys.argv[6] if len(sys.argv) > 6 else mode
 size = float(sys.argv[3]) if len(sys.argv) > 3 else 1
 samples = int(sys.argv[4]) if len(sys.argv) > 4 else 96
-CAR = mode == "car"
+CAR = mode in ("car", "clock")
 # All in design pixels, from the bottom middle of the picture. Scene.kt holds the same numbers.
-W, H = (1600, 860) if CAR else (640, 1420)
+W, H = (1800, 1320) if mode == "clock" else (1600, 860) if CAR else (640, 1420)
 HALF, LOW, TOP = (516, 56, 533) if CAR else (300, 56, 924)
 DIAL = (-482, 256, 482, 501) if CAR else (-264, 652, 264, 888)
 SPEAKER = (-310, 162, 310, 242) if CAR else (-264, 256, 264, 366)
@@ -215,6 +215,14 @@ r = scene.render; r.engine = "CYCLES"; r.resolution_x = round(W * size); r.resol
 r.image_settings.file_format = "OPEN_EXR"; r.image_settings.color_depth = "16"
 c = scene.cycles; c.device = "CPU"; c.samples = samples; c.use_denoising = True; c.max_bounces = 6; c.transparent_max_bounces = 12; c.sample_clamp_indirect = 3
 
+pendulum = []
+if mode == "clock":
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import clock
+    FONT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../app/src/main/res/font/cairo_extrabold.ttf")
+    pendulum = clock.build(globals())
+    for ob in pendulum: ob.hide_render = True
+
 from bpy_extras.object_utils import world_to_camera_view
 from mathutils import Vector
 bpy.context.view_layer.update()
@@ -222,6 +230,36 @@ q = world_to_camera_view(scene, eye, Vector((HALF * P, 0, TOP * P)))
 print("front corner", round(q.x * W - W / 2, 2), HALF, round(q.y * H, 2), TOP)
 for side, x, y, z, u in flames:
     q = world_to_camera_view(scene, eye, Vector((x, y, z + 32 * u))); print("wick", round(q.x * W - W / 2, 1), round(q.y * H, 1))
+
+if mode == "clock":
+    # Three pictures from one camera: the whole wall, and on it, sharper, the radio and the clock.
+    def shoot(name, box, scale, count, extra=""):
+        l, b, rr, t = box
+        r.resolution_x, r.resolution_y = round(W * scale), round(H * scale); c.samples = count
+        r.use_border = r.use_crop_to_border = True
+        r.border_min_x, r.border_max_x, r.border_min_y, r.border_max_y = (l + W / 2) / W, (rr + W / 2) / W, b / H, t / H
+        got = {}
+        for part in passes:
+            for other, lights in passes.items():
+                for ob in lights: ob.hide_render = other != part
+            world.node_tree.nodes["Background"].inputs[1].default_value = .11 if part == "room" else 0
+            r.filepath = os.path.join(out, f"{name}_{part}.exr"); bpy.ops.render.render(write_still=True)
+            im = bpy.data.images.load(r.filepath); im.colorspace_settings.name = "Linear Rec.709"
+            px = np.empty(len(im.pixels), np.float32); im.pixels.foreach_get(px)
+            got[part] = px.reshape(im.size[1], im.size[0], 4)[::-1]
+        np.savez_compressed(os.path.join(out, name + ".npz"), **{k: v if name == "pendulum" else v[..., :3] for k, v in got.items()})
+        print("shot", name, got[part].shape)
+
+    wanted = sys.argv[5].split(",") if len(sys.argv) > 5 else ["wall", "front", "clock", "pendulum"]
+    if "wall" in wanted: shoot("wall", (-W // 2, 0, W // 2, H), .8 * size, samples)
+    if "front" in wanted: shoot("front", (-740, 0, 740, 670), 2 * size, samples)
+    if "clock" in wanted: shoot("clock", (-230, 540, 230, 1240), 2 * size, samples)
+    if "pendulum" in wanted:
+        for ob in scene.collection.objects: ob.visible_camera = ob.type == "LIGHT" and False
+        for ob in pendulum: ob.hide_render = False; ob.visible_camera = True
+        r.film_transparent = True; r.image_settings.color_mode = "RGBA"
+        shoot("pendulum", (-48, 620, 48, 1010), 2 * size, samples)
+    sys.exit()
 
 strip = len(sys.argv) > 5 and sys.argv[5] == "knobs"
 front = len(sys.argv) > 5 and sys.argv[5] == "front"

@@ -20,10 +20,17 @@ import kotlin.math.sin
 // with each lamp alone, so mixing the pictures moves the real light and shadows.
 
 /** Where things are in the picture. The numbers are those of art/room.py, from the bottom middle, [k] pixels each. */
-class Scene(private val w: Int, private val h: Int, private val k: Float, val tall: Boolean) {
+class Scene(private val w: Int, private val h: Int, private val k: Float, val tall: Boolean, val withClock: Boolean = false) {
     private fun box(l: Int, b: Int, r: Int, t: Int) = RectF(w / 2f + l * k, h - t * k, w / 2f + r * k, h - b * k)
 
     val picture = if (tall) box(-320, 0, 320, 1420) else box(-800, 0, 800, 860)
+    /** With the clock there are three pictures from one camera: the whole wall, and sharper ones of the radio and the clock. */
+    val wall = box(-900, 0, 900, 1320)
+    val front = box(-740, 0, 740, 670)
+    val clockPicture = box(-230, 540, 230, 1240)
+    val clock = box(-192, 552, 192, 1216)
+    val clockFace = box(-136, 868, 136, 1140)
+    val clockWindow = box(-139, 614, 139, 788)
     val dial = if (tall) box(-264, 652, 264, 888) else box(-482, 256, 482, 501)
     val speaker = if (tall) box(-264, 256, 264, 366) else box(-310, 162, 310, 242)
     val knobs = (if (tall) listOf(-189 to 167, 189 to 167) else listOf(-406 to 164, 406 to 164)).map { (x, y) -> box(x - 76, y - 76, x + 76, y + 76) }
@@ -57,8 +64,13 @@ private val STRENGTH = floatArrayOf(0f, .14f, .29f, .48f, .72f, 1f)
 /** How much of a part of the radio the dark hides at each step. */
 val SHADE = floatArrayOf(.42f, .38f, .32f, .23f, .11f, 0f)
 
-/** The room. With [lights], what each lamp adds to [base], the flames burn; without, the lamps are out. */
-class Room(c: Context, private val scene: Scene, private val base: Bitmap, private val lights: List<Bitmap>) : View(c) {
+/** A picture, and what each lamp adds to it. */
+class Layer(val place: RectF, val base: Bitmap, val lights: List<Bitmap>)
+
+/** The room, as [layers] from back to front. While [lit], the flames burn. */
+class Room(c: Context, private val scene: Scene, private val layers: List<Layer>, private val lit: Boolean) : View(c) {
+    /** While the camera rests on the radio, the sharp picture hides the whole wall behind it. */
+    var resting = true
     private val picture = Paint(Paint.FILTER_BITMAP_FLAG)
     private val add = Paint(Paint.FILTER_BITMAP_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD) }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -78,7 +90,7 @@ class Room(c: Context, private val scene: Scene, private val base: Bitmap, priva
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        if (lights.isNotEmpty()) post(beat)
+        if (lit) post(beat)
     }
 
     override fun onDetachedFromWindow() {
@@ -88,14 +100,17 @@ class Room(c: Context, private val scene: Scene, private val base: Bitmap, priva
 
     override fun onDraw(c: Canvas) {
         c.drawColor(0xff3a2c1f.toInt()) // only seen on screens longer than the picture
-        c.drawBitmap(base, null, scene.picture, picture)
-        if (lights.isEmpty()) return
         val now = SystemClock.uptimeMillis() % 1_000_000 / 1000f * .62f // calmer than a real flame, as the driver asked
         val times = scene.lamps.indices.map { now + it * 37.3f } // the two never move together
-        lights.forEachIndexed { i, light ->
-            add.alpha = ((flame(times[i]) - .2f) / .8f * STRENGTH[step] * 255).toInt()
-            c.drawBitmap(light, null, scene.picture, add)
+        layers.forEachIndexed { n, layer ->
+            if (n == 0 && layers.size > 1 && resting) return@forEachIndexed
+            c.drawBitmap(layer.base, null, layer.place, picture)
+            layer.lights.forEachIndexed { i, light ->
+                add.alpha = ((flame(times[i]) - .2f) / .8f * STRENGTH[step] * 255).toInt()
+                c.drawBitmap(light, null, layer.place, add)
+            }
         }
+        if (!lit) return
         scene.lamps.forEachIndexed { i, l -> flameIn(c, l, times[i]) }
     }
 

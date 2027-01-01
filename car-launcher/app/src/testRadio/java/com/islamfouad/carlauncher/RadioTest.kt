@@ -45,7 +45,7 @@ class RadioTest {
         for (tab in listOf("الرئيسية", "الصلاة", "التطبيقات", "المظهر")) assertEquals(false, tab in texts)
         a.shot("radio_only")
         val w = a.window.decorView.width; val h = a.window.decorView.height
-        for (v in views(a.window.decorView)) if (v.isClickable && v.width in 1 until w) {
+        for (v in views(a.window.decorView)) if (v.isClickable && v.width in 1 until w && v.contentDescription != "ساعة الحائط") { // the clock reaches above the screen
             val at = IntArray(2).also(v::getLocationInWindow)
             assertEquals("${v.contentDescription ?: (v as? TextView)?.text}", true, at[0] >= 0 && at[1] >= 0 && at[0] + v.width <= w && at[1] + v.height <= h)
         }
@@ -139,6 +139,36 @@ class RadioTest {
         for (v in views(a.window.decorView)) if (v is TextView && v.width > 0 && v.lineCount > 0)
             assertEquals("cut: ${v.text}", 0, v.layout.getEllipsisCount(v.lineCount - 1))
         Stations.stop()
+    }
+
+    @Test fun theCameraGoesToTheClockAndBack() {
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get(); settle()
+        a.shot("clock_from_radio")
+        fun onScreen(name: String) = a.find(name).let { v ->
+            val r = android.graphics.Rect(); v.getGlobalVisibleRect(r)
+            val m = android.graphics.RectF(0f, 0f, v.width.toFloat(), v.height.toFloat()); var p: View? = v
+            while (p != null && p != a.window.decorView) { p.matrix.mapRect(m); m.offset(p.left.toFloat(), p.top.toFloat()); p = p.parent as? View }
+            m
+        }
+        fun wait() { repeat(40) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50)) } }
+        val h = a.window.decorView.height
+        onScreen("ساعة الحائط").let { assertEquals("$it", true, it.top < 0 && it.bottom > h * .12f) } // only its foot shows
+        a.tap("ساعة الحائط"); wait()
+        onScreen("ساعة الحائط").let { assertEquals("$it", true, it.top >= 0 && it.bottom <= h && it.height() > h * .8f) }
+        a.shot("clock_near")
+        a.tap("ارجع للراديو"); wait()
+        assertEquals(true, onScreen("ساعة الحائط").top < 0)
+        a.tap("ساعة الحائط"); wait()
+        a.onBackPressed(); wait() // the key does the same
+        assertEquals(true, onScreen("ساعة الحائط").top < 0)
+        a.tap("مقبض المحطات") // and the radio works as before
+        assertEquals(true, Stations.station != null)
+        Stations.stop()
+    }
+
+    @Test fun handsShowTheTime() {
+        val t = java.util.Calendar.getInstance().apply { set(2027, 0, 1, 15, 30, 0) }
+        assertEquals(105f to 180f, handAngles(t)) // half past three
     }
 
     @Test fun asksForNoMoreThanItNeeds() {
