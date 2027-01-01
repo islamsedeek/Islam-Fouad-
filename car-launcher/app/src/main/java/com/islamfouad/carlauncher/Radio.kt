@@ -54,7 +54,7 @@ class RadioService : Service() {
         fun toggle(c: Context) {
             val i = Intent(c, RadioService::class.java)
             if (on) c.stopService(i) else {
-                StationActivity.close()
+                Stations.stop()
                 c.startForegroundService(i)
             }
         }

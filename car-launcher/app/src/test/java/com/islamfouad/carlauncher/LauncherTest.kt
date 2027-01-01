@@ -391,21 +391,35 @@ class LauncherTest {
         assertEquals(app, Shortcuts(prefs).find(SLOTS.first { it.id == "mushaf" }, listOf(app)))
     }
 
-    @Test fun otherStationsOpenTheirOfficialPage() {
+    @Test fun otherStationsPlayBehindTheLauncher() {
         val a = start()
+        fun page() = views(a.window.decorView).filterIsInstance<android.webkit.WebView>().singleOrNull()
         a.tap("الإذاعة")
         a.tap("الشرق الأوسط")
-        val sent = shadowOf(a).nextStartedActivity
-        assertEquals(StationActivity::class.java.name, sent.component!!.className)
-        val page = Robolectric.buildActivity(StationActivity::class.java, sent).setup()
-        val web = views(page.get().window.decorView).filterIsInstance<android.webkit.WebView>().single()
-        assertEquals("https://www.maspero.eg/stream/16", shadowOf(web).lastLoadedUrl)
-        a.tap("الرئيسية"); a.tap("الإذاعة")
+        assertEquals("https://www.maspero.eg/stream/16", shadowOf(page()).lastLoadedUrl)
+        assertEquals(null, shadowOf(a).nextStartedActivity) // the launcher stays in front
+        assertEquals(StationService::class.java.name, shadowOf(context).nextStartedService.component!!.className)
+        val player = MainActivity::class.java.getDeclaredField("stations").apply { isAccessible = true }.get(a) as Stations
+        player.heard("playing"); settle()
         a.shot("radio_stations")
+        controller.pause().stop() // the map is open
+        assertEquals(RadioState.PLAYING, Stations.state)
+        controller.restart().start().resume(); settle()
+        a.tap("الرئيسية")
+        assertNotNull(a.label("شغّال دلوقتي: الشرق الأوسط"))
+        a.shot("home_station")
+        a.tap("الإذاعة")
         a.tap("وقّف الشرق الأوسط")
-        assertEquals(null, StationActivity.playing)
-        assertEquals(true, page.get().isFinishing)
-        page.destroy()
+        assertEquals(RadioState.OFF, Stations.state)
+        assertEquals(null, page())
+
+        a.tap("البرنامج العام")
+        repeat(15) { player.heard("error") }
+        assertEquals(1, shadowOf(page()).reloadInvocations)
+        repeat(50) { if (Stations.station != null) player.heard("wait") } // no answer
+        settle()
+        assertEquals(RadioState.FAILED, Stations.state)
+        assertEquals(null, page())
         assertEquals(false, isOfficial(android.net.Uri.parse("https://maspero.eg.example.com/")))
     }
 

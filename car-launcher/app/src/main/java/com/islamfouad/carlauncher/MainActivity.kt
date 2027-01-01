@@ -75,6 +75,7 @@ class MainActivity : Activity() {
     private val wallpaperFile by lazy { File(filesDir, "wallpaper.jpg") }
 
     private lateinit var root: FrameLayout
+    private lateinit var stations: Stations
     private lateinit var p: Palette
     private var k = 1f // screen pixels per design pixel; the design is 1280 wide
     private var apps: List<App> = emptyList()
@@ -116,7 +117,13 @@ class MainActivity : Activity() {
         p = look.palette(hour())
         look.moveOldWall(wallpaperFile.exists())
         root = FrameLayout(this).apply { layoutDirection = View.LAYOUT_DIRECTION_RTL }
-        setContentView(root)
+        val behind = FrameLayout(this)
+        stations = Stations(this, behind)
+        setContentView(FrameLayout(this).apply {
+            addView(behind, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            addView(root, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        })
+        root.isClickable = true // touches never reach the page behind
         // The unit's own bars change the free space, so measure it instead of trusting the resolution.
         root.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
             if (r - l != or - ol || b - t != ob - ot) root.post { build() }
@@ -142,6 +149,7 @@ class MainActivity : Activity() {
         showTime()
         media.start()
         RadioService.onChange = { build() }
+        Stations.onChange = { build() }
         build() // the radio may have changed while another app was open
         root.post(second)
         followGps()
@@ -152,6 +160,7 @@ class MainActivity : Activity() {
         unregisterReceiver(timeReceiver)
         media.stop()
         RadioService.onChange = null
+        Stations.onChange = null
         root.removeCallbacks(second)
         locations.removeUpdates(onLocation)
         super.onStop()
@@ -160,6 +169,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         unregisterReceiver(packageReceiver)
         autoRadio.stop()
+        Stations.stop()
         super.onDestroy()
     }
 
@@ -384,7 +394,11 @@ class MainActivity : Activity() {
                     setPadding(px(d * .27f), px(d * .27f), px(d * .27f), px(d * .27f))
                     background = Card(if (main) p.accent else p.bg, if (main) p.muted else p.accent, 999f)
                     tap {
-                        if (main && RadioService.on) toggleRadio() else media.press(key)
+                        when {
+                            main && RadioService.on -> toggleRadio()
+                            main && Stations.station != null -> Stations.stop()
+                            else -> media.press(key)
+                        }
                         postDelayed({ showMedia() }, 400)
                     }
                     layoutParams = size(px(d), px(d))
@@ -617,6 +631,9 @@ class MainActivity : Activity() {
         }, size(-2, px(74)))
         space(10)
         addView(text(when {
+            Stations.state == RadioState.CONNECTING -> "جاري تشغيل ${Stations.station?.name}…"
+            Stations.state == RadioState.PLAYING -> "شغّال دلوقتي: ${Stations.station?.name}"
+            Stations.state == RadioState.FAILED && !RadioService.on -> "الإذاعة ماشتغلتش. اتأكد من النت وجرّب تاني"
             RadioService.state == RadioState.FAILED -> "الإذاعة مش شغّالة: ${RadioService.problem}"
             RadioService.state == RadioState.CONNECTING && RadioService.problem != null -> "بحاول تاني: ${RadioService.problem}"
             RadioService.state == RadioState.PLAYING -> "شغّالة دلوقتي"
@@ -629,7 +646,7 @@ class MainActivity : Activity() {
             isDuplicateParentStateEnabled = false
             gravity = Gravity.CENTER
             background = Card(if (on) gold else 0x9904281d.toInt(), gold, 999f)
-            setPadding(px(28), 0, px(28), 0)
+            setPadding(px(20), 0, px(20), 0)
             setTextColor(if (on) states(green, green) else states(gold, green))
             tap(action)
         }, size(-2, px(56)))
@@ -645,13 +662,10 @@ class MainActivity : Activity() {
         space(12)
         addView(row().apply {
             gravity = Gravity.CENTER
-            addView(text("إذاعات تانية", 21, R.font.cairo_bold, Color.WHITE), wrap())
-            STATIONS.forEach { s ->
-                space(14)
-                val on = StationActivity.playing == s
-                link(if (on) "وقّف ${s.name}" else s.name, on) {
-                    if (on) { StationActivity.close(); build() } else StationActivity.open(this@MainActivity, s)
-                }
+            STATIONS.forEachIndexed { i, s ->
+                if (i > 0) space(10)
+                val on = Stations.station == s
+                link(if (on) "وقّف ${s.name}" else s.name, on) { if (on) Stations.stop() else stations.play(s) }
             }
         }, size(MATCH_PARENT, -2))
     }
@@ -904,10 +918,12 @@ class MainActivity : Activity() {
 
     private fun showMedia() {
         val title = song ?: return
-        val radio = RadioService.on // known without any permission, unlike other players
+        // Known without any permission, unlike other players.
+        val name = Stations.station?.name ?: STATION.takeIf { RadioService.on }
+        val radio = name != null
         title.text = when {
-            RadioService.state == RadioState.CONNECTING -> "جاري الاتصال: $STATION"
-            radio -> "شغّال دلوقتي: $STATION"
+            radio && RadioState.CONNECTING in listOf(RadioService.state, Stations.state) -> "جاري الاتصال: $name"
+            radio -> "شغّال دلوقتي: $name"
             else -> media.title ?: if (media.playing) "شغّال دلوقتي" else "مفيش حاجة شغّالة"
         }
         artist?.text = if (radio) "من القاهرة"

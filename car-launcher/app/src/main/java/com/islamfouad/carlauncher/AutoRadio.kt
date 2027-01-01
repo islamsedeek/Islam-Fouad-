@@ -49,7 +49,7 @@ class AutoRadio(private val context: Context, private val prefs: SharedPreferenc
             cancel()
             // A late connection must not cut off something the driver has started meanwhile.
             val busy = waited > 60_000 && context.getSystemService(AudioManager::class.java).isMusicActive
-            if (enabled && !busy && !RadioService.on) RadioService.toggle(context)
+            if (enabled && !busy && !RadioService.on && Stations.station == null) RadioService.toggle(context)
         }
     }
 
