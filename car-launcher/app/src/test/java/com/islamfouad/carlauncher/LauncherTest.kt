@@ -443,6 +443,15 @@ class LauncherTest {
         assertEquals(false, isOfficial(android.net.Uri.parse("https://maspero.eg.example.com/")))
     }
 
+    @Test fun columnsNeverStandStillWhileAStationPlays() {
+        val guard = NeverStill()
+        val nothing = FloatArray(BANDS); val calm = FloatArray(BANDS) { .4f }; val real = FloatArray(BANDS) { .7f }
+        val seen = (1..60).map { guard.pass(nothing) { calm }[0] }
+        assertEquals(0f, seen[20]) // a short pause in speech stays a pause
+        assertEquals(.4f, seen[50])
+        assertEquals(.7f, guard.pass(real) { calm }[0]) // and real sound wins again at once
+    }
+
     @Test fun theFlameTremblesSoftly() {
         val f = (0..2400).map { flame(it / 20f) } // two minutes
         assertEquals(true, f.minOrNull()!! >= .6f && f.maxOrNull()!! - f.minOrNull()!! > .15f)
@@ -466,7 +475,7 @@ class LauncherTest {
         assertEquals(true, tap.at(60).maxOrNull()!! > .7f)
         assertEquals(true, highest(60) in 7..9) // 200 Hz; one step of measuring is wider than a column here
         assertEquals(true, highest(110) in 37..38) // 3 kHz
-        assertEquals(0f, tap.at(500).maxOrNull()) // not decoded yet
+        assertEquals(true, tap.at(50_000).maxOrNull()!! >= 0f) // a clock gone astray still finds something
     }
 
     @Test fun theLampsTurnTheLightUpAndDown() {

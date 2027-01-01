@@ -110,7 +110,11 @@ class LevelTap : TeeAudioProcessor.AudioBufferSink {
     /** The columns [ms] after the start of playing. */
     fun at(ms: Long): FloatArray {
         val i = (ms / STEP_MS).toInt()
-        return (if (i in maxOf(0, count - kept.size) until count) kept[i % kept.size] else null) ?: SILENCE
+        val made = count
+        if (made == 0) return SILENCE
+        // After a break in the stream the two clocks differ. Then show what was decoded a moment ago.
+        val at = if (i in maxOf(0, made - kept.size) until made) i else maxOf(0, made - 9)
+        return kept[at % kept.size] ?: SILENCE
     }
 }
 
@@ -144,6 +148,16 @@ class OutputLevel {
     }
 }
 
+/** Some units answer "silence" whatever they play. After a second and a half of that, [instead] moves the columns. */
+class NeverStill {
+    private var still = 0
+
+    fun pass(columns: FloatArray, instead: () -> FloatArray): FloatArray {
+        still = if (columns.any { it > .02f }) 0 else still + 1
+        return if (still > 37) instead() else columns
+    }
+}
+
 /** A calm made-up movement at [s] seconds, for stations whose sound may not be measured. */
 fun calmColumns(s: Float) = FloatArray(BANDS) { i ->
     val word = .55f + .45f * sin(3.1f * s) * sin(1.7f * s + 1) // louder and softer, as in speech
@@ -156,8 +170,9 @@ class Equalizer(c: Context, private val k: Float, private val color: Int, privat
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val beat = object : Runnable {
         override fun run() {
-            move(read() ?: return)
-            postDelayed(this, 40)
+            val now = read()
+            if (now != null) move(now)
+            postDelayed(this, if (now != null) 40 else 300)
         }
     }
 

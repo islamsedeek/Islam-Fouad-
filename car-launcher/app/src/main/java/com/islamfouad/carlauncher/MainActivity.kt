@@ -765,9 +765,12 @@ class MainActivity : Activity() {
     private val output = OutputLevel()
     private fun mayMeasure() = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
+    private val neverStill = NeverStill()
+    private fun calm() = calmColumns(android.os.SystemClock.uptimeMillis() % 1_000_000 / 1000f)
+
     private fun soundNow(): FloatArray? = when {
-        Stations.state == RadioState.PLAYING -> if (mayMeasure() && !output.broken) output.read() else calmColumns(android.os.SystemClock.uptimeMillis() % 1_000_000 / 1000f)
-        RadioService.state == RadioState.PLAYING -> RadioService.columns()
+        Stations.state == RadioState.PLAYING -> if (mayMeasure() && !output.broken) neverStill.pass(output.read(), ::calm) else calm()
+        RadioService.state == RadioState.PLAYING -> neverStill.pass(RadioService.columns(), ::calm)
         else -> null
     }
 
