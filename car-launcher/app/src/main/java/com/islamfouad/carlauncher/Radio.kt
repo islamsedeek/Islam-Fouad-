@@ -25,7 +25,11 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import java.net.UnknownHostException
 import java.security.cert.CertificateException
@@ -46,6 +50,12 @@ class RadioService : Service() {
         var problem: String? = null
             private set
         var onChange: (() -> Unit)? = null
+        /** The next (1) or previous (-1) station, asked for with the steering wheel. */
+        var onStep: ((Int) -> Unit)? = null
+        private var playing: RadioService? = null
+
+        /** How loud the radio is at this moment, from 0 to 1. */
+        fun level() = playing?.run { player?.let { tap.at(it.currentPosition - startedAt) } } ?: 0f
         val on get() = state == RadioState.CONNECTING || state == RadioState.PLAYING
 
         fun url(c: Context): String =
@@ -78,17 +88,22 @@ class RadioService : Service() {
     private var player: ExoPlayer? = null
     private var tries = 0
     private var away = false
+    private var tap = LevelTap()
+    private var startedAt = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
+        playing = this
         session = MediaSession(this, "radio").apply {
             setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, STATION)
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, "من القاهرة").build())
             setCallback(object : MediaSession.Callback() {
                 override fun onPause() = stopSelf()
                 override fun onStop() = stopSelf()
+                override fun onSkipToNext() { onStep?.invoke(1) }
+                override fun onSkipToPrevious() { onStep?.invoke(-1) }
             })
         }
     }
@@ -128,7 +143,12 @@ class RadioService : Service() {
         val address = addresses().let { it[tries % it.size] }
         val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
             .setUserAgent("Mozilla/5.0 (Linux; Android 10) CarLauncher")
-        player = ExoPlayer.Builder(this)
+        val levels = LevelTap().also { tap = it }
+        val renderers = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
+                DefaultAudioSink.Builder(context).setAudioProcessors(arrayOf(TeeAudioProcessor(levels))).build()
+        }
+        player = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http)))
             .build().apply {
                 setAudioAttributes(sound, false) // focus is handled above
@@ -139,6 +159,7 @@ class RadioService : Service() {
                             handler.removeCallbacksAndMessages(null)
                             tries = 0
                             problem = null
+                            if (state != RadioState.PLAYING) startedAt = currentPosition
                             change(RadioState.PLAYING)
                         } else if (now == Player.STATE_ENDED) retry() // a live stream only ends when the connection drops
                     }
@@ -191,7 +212,8 @@ class RadioService : Service() {
     private fun change(to: RadioState) {
         state = to
         session.setPlaybackState(PlaybackState.Builder()
-            .setActions(PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_STOP or PlaybackState.ACTION_PLAY_PAUSE)
+            .setActions(PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_STOP or PlaybackState.ACTION_PLAY_PAUSE or
+                PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS)
             .setState(when (to) {
                 RadioState.PLAYING -> PlaybackState.STATE_PLAYING
                 RadioState.CONNECTING -> PlaybackState.STATE_BUFFERING
@@ -202,6 +224,7 @@ class RadioService : Service() {
 
     override fun onDestroy() {
         release()
+        if (playing == this) playing = null
         audio.abandonAudioFocusRequest(focus)
         if (state != RadioState.FAILED) change(RadioState.OFF)
         session.release()

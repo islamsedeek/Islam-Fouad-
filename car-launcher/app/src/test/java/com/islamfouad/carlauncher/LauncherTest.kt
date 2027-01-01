@@ -78,7 +78,7 @@ class LauncherTest {
     }
     private fun MainActivity.label(s: String) = views(content()).filterIsInstance<TextView>().firstOrNull { it.text.toString() == s }
     private fun MainActivity.clickable(s: String): View {
-        var v: View = label(s) ?: error("not on screen: $s")
+        var v: View = label(s) ?: views(content()).firstOrNull { it.contentDescription == s } ?: error("not on screen: $s")
         while (!v.isClickable) v = v.parent as View
         return v
     }
@@ -401,6 +401,15 @@ class LauncherTest {
         assertEquals(StationService::class.java.name, shadowOf(context).nextStartedService.component!!.className)
         val player = MainActivity::class.java.getDeclaredField("stations").apply { isAccessible = true }.get(a) as Stations
         player.heard("playing"); settle()
+        assertNotNull(a.label("ON"))
+        assertNotNull(a.label("اضغط هنا علشان الموجة تتحرك مع الصوت"))
+        a.shot("radio_ask")
+        shadowOf(context).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        a.tap("الرئيسية"); a.tap("الإذاعة")
+        assertEquals(null, a.label("اضغط هنا علشان الموجة تتحرك مع الصوت"))
+        views(a.content()).filterIsInstance<Wave>().single().let { w ->
+            for (i in 0 until 60) w.push((.5 + .32 * Math.sin(i * .9) + .18 * Math.sin(i * .37)).toFloat())
+        }
         a.shot("radio_stations")
         controller.pause().stop() // the map is open
         assertEquals(RadioState.PLAYING, Stations.state)
@@ -409,18 +418,43 @@ class LauncherTest {
         assertNotNull(a.label("شغّال دلوقتي: الشرق الأوسط"))
         a.shot("home_station")
         a.tap("الإذاعة")
-        a.tap("وقّف الشرق الأوسط")
+
+        val before = page()
+        a.tap("صوت العرب") // the same player moves on, without loading a page
+        assertEquals(before, page())
+        assertEquals("https://www.maspero.eg/stream/16", shadowOf(before).lastLoadedUrl)
+        assertEquals(true, "x8n6dqq" in shadowOf(before).lastEvaluatedJavascript)
+        assertEquals(RadioState.CONNECTING, Stations.state)
+        repeat(10) { player.heard("wait") } // and falls back to the page if that fails
+        assertEquals("https://www.maspero.eg/stream/9", shadowOf(before).lastLoadedUrl)
+        player.heard("playing"); settle()
+        a.window.decorView.dispatchKeyEvent(android.view.KeyEvent(0, android.view.KeyEvent.KEYCODE_MEDIA_NEXT)); settle() // the wheel
+        assertEquals("راديو التعليمية", Stations.station?.name)
+        a.tap("المحطة السابقة")
+        assertEquals("صوت العرب", Stations.station?.name)
+        a.tap("وقّف")
         assertEquals(RadioState.OFF, Stations.state)
         assertEquals(null, page())
 
         a.tap("البرنامج العام")
         repeat(15) { player.heard("error") }
-        assertEquals(1, shadowOf(page()).reloadInvocations)
         repeat(50) { if (Stations.station != null) player.heard("wait") } // no answer
         settle()
         assertEquals(RadioState.FAILED, Stations.state)
         assertEquals(null, page())
         assertEquals(false, isOfficial(android.net.Uri.parse("https://maspero.eg.example.com/")))
+    }
+
+    @Test fun wavesFollowTheSound() {
+        val tap = LevelTap()
+        tap.flush(1000, 1, androidx.media3.common.C.ENCODING_PCM_16BIT) // 50 samples are one step
+        val sound = java.nio.ByteBuffer.allocateDirect(200).order(java.nio.ByteOrder.nativeOrder())
+        for (i in 0 until 100) sound.putShort(if (i < 50) 0 else (if (i % 2 == 0) 12000 else -12000).toShort())
+        sound.flip()
+        tap.handleBuffer(sound)
+        assertEquals(0f, tap.at(10))
+        assertEquals(true, tap.at(60) > .8f)
+        assertEquals(0f, tap.at(500)) // not decoded yet
     }
 
     @Test fun digits() = assertEquals("٣:١٥", arabicDigits("3:15"))

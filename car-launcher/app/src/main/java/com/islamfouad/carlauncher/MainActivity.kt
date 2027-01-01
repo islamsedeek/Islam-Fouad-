@@ -46,6 +46,7 @@ import kotlin.concurrent.thread
 
 private const val PICK_WALLPAPER = 1
 private const val ASK_LOCATION = 2
+private const val ASK_MEASURE = 3
 private const val HOME = 0
 private const val PRAY = 1
 private const val RADIO = 2
@@ -101,7 +102,6 @@ class MainActivity : Activity() {
     private var artist: TextView? = null
     private var cover: ImageView? = null
     private var playButton: ImageView? = null
-    private val skipButtons = mutableListOf<View>()
 
     private val timeReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
@@ -134,6 +134,7 @@ class MainActivity : Activity() {
             addAction(Intent.ACTION_PACKAGE_CHANGED)
             addDataScheme("package")
         })
+        RadioService.onStep = ::step
         autoRadio.start()
         reloadApps()
     }
@@ -162,6 +163,7 @@ class MainActivity : Activity() {
         RadioService.onChange = null
         Stations.onChange = null
         root.removeCallbacks(second)
+        output.release()
         locations.removeUpdates(onLocation)
         super.onStop()
     }
@@ -169,6 +171,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         unregisterReceiver(packageReceiver)
         autoRadio.stop()
+        RadioService.onStep = null
         Stations.stop()
         super.onDestroy()
     }
@@ -284,7 +287,6 @@ class MainActivity : Activity() {
             View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0
         clock = null; half = null; date = null; hijri = null; countdown = null
         song = null; artist = null; cover = null; playButton = null
-        skipButtons.clear()
 
         root.removeAllViews()
         root.background = ColorDrawable(p.bg)
@@ -395,20 +397,20 @@ class MainActivity : Activity() {
                     background = Card(if (main) p.accent else p.bg, if (main) p.muted else p.accent, 999f)
                     tap {
                         when {
-                            main && RadioService.on -> toggleRadio()
-                            main && Stations.station != null -> Stations.stop()
+                            main && radioOn -> power()
+                            radioOn -> step(if (key == KeyEvent.KEYCODE_MEDIA_NEXT) 1 else -1)
                             else -> media.press(key)
                         }
                         postDelayed({ showMedia() }, 400)
                     }
                     layoutParams = size(px(d), px(d))
                 }
-                addView(button(R.drawable.ic_prev, 68, false, KeyEvent.KEYCODE_MEDIA_PREVIOUS).apply { contentDescription = "السابق"; skipButtons += this })
+                addView(button(R.drawable.ic_prev, 68, false, KeyEvent.KEYCODE_MEDIA_PREVIOUS).apply { contentDescription = "السابق" })
                 space(26)
                 playButton = button(R.drawable.ic_play, 82, true, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
                 addView(playButton)
                 space(26)
-                addView(button(R.drawable.ic_next, 68, false, KeyEvent.KEYCODE_MEDIA_NEXT).apply { contentDescription = "التالي"; skipButtons += this })
+                addView(button(R.drawable.ic_next, 68, false, KeyEvent.KEYCODE_MEDIA_NEXT).apply { contentDescription = "التالي" })
             }, size(MATCH_PARENT, -2))
         }, size(0, MATCH_PARENT, 1f))
     }
@@ -552,6 +554,7 @@ class MainActivity : Activity() {
         checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
     override fun onRequestPermissionsResult(request: Int, permissions: Array<out String>, results: IntArray) {
+        if (request == ASK_MEASURE) return if (mayMeasure()) build() else say("الموجة هتفضل ثابتة في الإذاعات دي")
         if (request != ASK_LOCATION) return
         if (hasLocation()) startGps() else say("من غير إذن الموقع، اختار المدينة من القايمة")
     }
@@ -603,70 +606,145 @@ class MainActivity : Activity() {
             .setOnDismissListener { build() }.show()
     }
 
+    // ---- The radio: the Quran station first, then the others ----
+
+    private val channels = listOf("القرآن الكريم") + STATIONS.map { it.name }
+    private val radioOn get() = RadioService.on || Stations.station != null
+    private val tuned get() = when {
+        Stations.station != null -> 1 + STATIONS.indexOf(Stations.station)
+        RadioService.on -> 0
+        else -> prefs.getInt("tuned", 0).coerceIn(channels.indices)
+    }
+
+    private fun tune(i: Int) {
+        prefs.edit().putInt("tuned", i).apply()
+        if (i > 0) stations.play(STATIONS[i - 1]) else if (!RadioService.on) toggleRadio()
+        build()
+    }
+
+    private fun step(by: Int) = tune((tuned + by).mod(channels.size))
+
+    private fun power() {
+        if (!radioOn) return tune(tuned)
+        if (RadioService.on) toggleRadio()
+        Stations.stop()
+        build()
+    }
+
+    /** The wheel's keys come here while the launcher is in front. */
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        val by = when (e.keyCode) { KeyEvent.KEYCODE_MEDIA_NEXT -> 1; KeyEvent.KEYCODE_MEDIA_PREVIOUS -> -1; else -> 0 }
+        if (by == 0 || !radioOn) return super.dispatchKeyEvent(e)
+        if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) step(by)
+        return true
+    }
+
+    private val output = OutputLevel()
+    private fun mayMeasure() = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    private fun soundNow(): Float? = when {
+        Stations.state == RadioState.PLAYING -> if (mayMeasure() && !output.broken) output.read() else null
+        RadioService.state == RadioState.PLAYING -> RadioService.level()
+        else -> null
+    }
+
+    private fun askMeasure() = AlertDialog.Builder(this).setTitle("موجة تتحرك مع الصوت")
+        .setMessage("أندرويد هيطلب إذن اسمه «تسجيل الصوت»، لأن مفيش إذن أصغر منه لقياس علو الصوت.\n\nاللانشر بيقيس علو الصوت اللي طالع من الشاشة بس. مش بيسجّل ولا بيبعت أي حاجة.")
+        .setPositiveButton("تمام") { _, _ -> requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), ASK_MEASURE) }
+        .setNegativeButton("لأ", null).show()
+
     private fun radioPage() = column().apply {
-        val gold = 0xfff6c52f.toInt(); val green = 0xff0b3527.toInt()
-        gravity = Gravity.CENTER
+        val gold = 0xfff6c52f.toInt(); val green = 0xff0b3527.toInt(); val dark = 0xb3031c14.toInt()
+        val playing = RadioState.PLAYING in listOf(RadioService.state, Stations.state)
+        val now = tuned
+        setPadding(px(26), px(14), px(26), px(16))
         background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
             if (wallpaper == null) intArrayOf(0xff0f5a43.toInt(), 0xff0b4533.toInt(), 0xff07301f.toInt())
             else intArrayOf(0x800b4533.toInt(), 0x99083a2a.toInt(), 0xcc052418.toInt())).apply { cornerRadius = 16 * k }
-        addView(ImageView(context).apply {
-            setImageResource(R.drawable.ic_quran)
-            imageTintList = states(gold, gold)
-        }, size(px(76), px(76)))
-        addView(text(STATION, 52, R.font.cairo_extrabold, gold), wrap())
-        addView(text("من القاهرة", 32, R.font.cairo_bold, Color.WHITE), wrap())
-        space(12)
-        addView(text(when (RadioService.state) {
-            RadioState.CONNECTING -> "وقّف (جاري الاتصال…)"
-            RadioState.PLAYING -> "وقّف"
-            else -> "شغّل"
-        }, 30, R.font.cairo_bold, Color.WHITE).apply {
-            isDuplicateParentStateEnabled = false
-            setTextColor(states(Color.WHITE, green))
-            gravity = Gravity.CENTER
-            textAlignment = View.TEXT_ALIGNMENT_GRAVITY
-            setPadding(px(60), 0, px(60), 0)
-            background = Card(0xff04281d.toInt(), gold, 999f)
-            tap { toggleRadio() }
-        }, size(-2, px(74)))
-        space(10)
-        addView(text(when {
-            Stations.state == RadioState.CONNECTING -> "جاري تشغيل ${Stations.station?.name}…"
-            Stations.state == RadioState.PLAYING -> "شغّال دلوقتي: ${Stations.station?.name}"
-            Stations.state == RadioState.FAILED && !RadioService.on -> "الإذاعة ماشتغلتش. اتأكد من النت وجرّب تاني"
-            RadioService.state == RadioState.FAILED -> "الإذاعة مش شغّالة: ${RadioService.problem}"
-            RadioService.state == RadioState.CONNECTING && RadioService.problem != null -> "بحاول تاني: ${RadioService.problem}"
-            RadioService.state == RadioState.PLAYING -> "شغّالة دلوقتي"
-            autoRadio.enabled -> "هتشتغل لوحدها من المشوار الجاي أول ما النت يوصل"
-            else -> "محتاجة إنترنت في العربية"
-        },
-            21, color = 0xffd5e5dc.toInt()), wrap())
-        space(6)
-        fun LinearLayout.link(s: String, on: Boolean = false, action: () -> Unit) = addView(text(s, 21, R.font.cairo_bold, gold).apply {
-            isDuplicateParentStateEnabled = false
-            gravity = Gravity.CENTER
-            background = Card(if (on) gold else 0x9904281d.toInt(), gold, 999f)
-            setPadding(px(20), 0, px(20), 0)
-            setTextColor(if (on) states(green, green) else states(gold, green))
-            tap(action)
-        }, size(-2, px(56)))
+        val lamp = Lamp(context, playing)
         addView(row().apply {
-            gravity = Gravity.CENTER
-            link(if (autoRadio.enabled) "تشتغل لوحدها مع العربية ✓" else "تشغيل تلقائي مع العربية") {
-                autoRadio.enabled = !autoRadio.enabled
-                build()
-            }
-            space(14)
-            link("تغيير رابط البث") { askStation() }
+            addView(column().apply {
+                addView(text(if (now == 0) STATION else channels[now], 46, R.font.cairo_extrabold, gold), size(MATCH_PARENT, -2))
+                addView(text(when {
+                    Stations.state == RadioState.CONNECTING -> "جاري التشغيل…"
+                    RadioService.state == RadioState.CONNECTING && RadioService.problem != null -> "بحاول تاني: ${RadioService.problem}"
+                    RadioService.state == RadioState.CONNECTING -> "جاري الاتصال…"
+                    playing -> "شغّالة دلوقتي"
+                    now > 0 && Stations.state == RadioState.FAILED -> "الإذاعة ماشتغلتش. اتأكد من النت وجرّب تاني"
+                    now == 0 && RadioService.state == RadioState.FAILED -> "الإذاعة مش شغّالة: ${RadioService.problem}"
+                    now == 0 && autoRadio.enabled -> "هتشتغل لوحدها من المشوار الجاي أول ما النت يوصل"
+                    else -> "محتاجة إنترنت في العربية"
+                }, 21, color = 0xffd5e5dc.toInt()), size(MATCH_PARENT, -2))
+            }, size(0, -2, 1f))
+            addView(text(if (playing) "ON" else "OFF", 30, R.font.cairo_extrabold, if (playing) 0xffff6a5f.toInt() else 0x80ffffff.toInt()), wrap())
+            addView(lamp, size(px(96), px(96)))
         }, size(MATCH_PARENT, -2))
-        space(12)
-        addView(row().apply {
-            gravity = Gravity.CENTER
-            STATIONS.forEachIndexed { i, s ->
-                if (i > 0) space(10)
-                val on = Stations.station == s
-                link(if (on) "وقّف ${s.name}" else s.name, on) { if (on) Stations.stop() else stations.play(s) }
+        space(8)
+        addView(FrameLayout(context).apply {
+            background = Card(dark, dark, 14 * k)
+            addView(Wave(context, k, gold, ::soundNow) { lamp.level = it }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
+                .apply { setMargins(px(14), px(8), px(14), px(8)) })
+            if (Stations.state == RadioState.PLAYING && !mayMeasure()) {
+                addView(text("اضغط هنا علشان الموجة تتحرك مع الصوت", 21, R.font.cairo_bold, Color.WHITE).apply {
+                }, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = px(22) })
+                tap { askMeasure() }
             }
+        }, size(MATCH_PARENT, 0, 1f))
+        space(10)
+        addView(FrameLayout(context).apply {
+            background = Card(dark, dark, 14 * k)
+            addView(Scale(context, k, channels.size, now), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            addView(row().apply {
+                layoutDirection = View.LAYOUT_DIRECTION_LTR // like the scale of a real radio
+                channels.forEachIndexed { i, name ->
+                    addView(text(name, 21, R.font.cairo_bold, if (i == now) gold else Color.WHITE).apply {
+                        isDuplicateParentStateEnabled = false
+                        setTextColor(states(if (i == now) gold else Color.WHITE, green))
+                        gravity = Gravity.CENTER_HORIZONTAL
+                        textAlignment = View.TEXT_ALIGNMENT_GRAVITY
+                        setPadding(0, px(14), 0, 0)
+                        background = Card(Color.TRANSPARENT, gold, 14 * k)
+                        tap { tune(i) }
+                    }, size(0, MATCH_PARENT, 1f))
+                }
+            }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        }, size(MATCH_PARENT, px(118)))
+        space(12)
+        fun link(s: String, action: () -> Unit) = text(s, 20, R.font.cairo_bold, gold).apply {
+            isDuplicateParentStateEnabled = false
+            gravity = Gravity.CENTER
+            background = Card(0x9904281d.toInt(), gold, 999f)
+            setPadding(px(20), 0, px(20), 0)
+            setTextColor(states(gold, green))
+            tap(action)
+        }
+        addView(row().apply {
+            addView(row().apply {
+                if (now == 0) addView(link(if (autoRadio.enabled) "تشتغل لوحدها مع العربية ✓" else "تشغيل تلقائي مع العربية") {
+                    autoRadio.enabled = !autoRadio.enabled
+                    build()
+                }, size(-2, px(56)))
+            }, size(0, -2, 1f))
+            addView(row().apply {
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
+                fun button(res: Int, name: String, d: Int, main: Boolean, action: () -> Unit) = addView(icon(res, if (main) green else gold).apply {
+                    isDuplicateParentStateEnabled = false
+                    contentDescription = name
+                    setPadding(px(d * .27f), px(d * .27f), px(d * .27f), px(d * .27f))
+                    background = Card(if (main) gold else 0xff04281d.toInt(), if (main) Color.WHITE else gold, 999f)
+                    imageTintList = states(if (main) green else gold, green)
+                    tap(action)
+                }, size(px(d), px(d)))
+                button(R.drawable.ic_prev, "المحطة السابقة", 76, false) { step(-1) }
+                space(24)
+                button(if (radioOn) R.drawable.ic_pause else R.drawable.ic_play, if (radioOn) "وقّف" else "شغّل", 92, true) { power() }
+                space(24)
+                button(R.drawable.ic_next, "المحطة التالية", 76, false) { step(1) }
+            }, wrap())
+            addView(row().apply {
+                gravity = Gravity.CENTER_VERTICAL or Gravity.END
+                if (now == 0) addView(link("تغيير رابط البث") { askStation() }, size(-2, px(56)))
+            }, size(0, -2, 1f))
         }, size(MATCH_PARENT, -2))
     }
 
@@ -928,7 +1006,6 @@ class MainActivity : Activity() {
         }
         artist?.text = if (radio) "من القاهرة"
             else media.artist ?: if (media.allowed) "" else "لإظهار اسم المقطع: المظهر ← إظهار اسم المقطع"
-        skipButtons.forEach { it.visibility = if (radio) View.INVISIBLE else View.VISIBLE } // a live station has no next
         val art = if (radio) null else media.art
         cover?.apply {
             if (art != null) {
@@ -938,7 +1015,7 @@ class MainActivity : Activity() {
                 setImageDrawable(BitmapDrawable(resources, art))
             } else {
                 scaleType = ImageView.ScaleType.FIT_CENTER
-                setImageResource(R.drawable.ic_quran)
+                setImageResource(if (Stations.station != null) R.drawable.ic_radio else R.drawable.ic_quran)
                 val tint = p.accentOnPanel()
                 imageTintList = states(tint, tint)
                 setPadding(px(42), px(42), px(42), px(42))

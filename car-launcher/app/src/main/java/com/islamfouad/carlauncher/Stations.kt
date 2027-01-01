@@ -22,14 +22,16 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 
-class Station(val name: String, page: Int) {
+/** [video] is how the broadcaster's player knows the station, as written on its page. */
+class Station(val name: String, page: Int, val video: String) {
     val url = "https://www.maspero.eg/stream/$page"
 }
 
 /** These have no open audio link: the broadcaster plays them only on its own pages. */
 val STATIONS = listOf(
-    Station("البرنامج العام", 10), Station("الشباب والرياضة", 11), Station("الشرق الأوسط", 16),
-    Station("راديو مصر", 8), Station("صوت العرب", 9), Station("راديو التعليمية", 24),
+    Station("البرنامج العام", 10, "x8n6dt3"), Station("الشباب والرياضة", 11, "x8n6dzo"),
+    Station("الشرق الأوسط", 16, "x8n6drt"), Station("راديو مصر", 8, "x8n6dpk"),
+    Station("صوت العرب", 9, "x8n6dqq"), Station("راديو التعليمية", 24, "xakfzv2"),
 )
 
 fun isOfficial(u: Uri) = u.scheme == "https" && (u.host == "maspero.eg" || u.host == "www.maspero.eg")
@@ -44,12 +46,20 @@ const val PLAYER_SCRIPT = """(function(){
     if (f) { c.shown = 1; (f.closest('[itemscope]') || f).scrollIntoView({block: 'center'}); }
   }
   if (c.player) c.player.getState().then(function(s){
-    c.state = s.playerIsPlaying ? 'playing' : s.playerError ? 'error' : s.playerIsPlaybackAllowed === false ? 'blocked' : 'paused';
+    c.state = c.want && c.want != s.videoId ? 'wait' : s.playerIsPlaying ? 'playing' : s.playerError ? 'error' : s.playerIsPlaybackAllowed === false ? 'blocked' : 'paused';
     if (s.playerIsMuted) c.player.setMute(false);
   });
   return c.state;
 })()"""
 const val PLAY_SCRIPT = "window.carRadio && carRadio.player && carRadio.player.play()"
+
+/** Moves the player to another station without loading its page again. */
+fun switchScript(video: String) = """(function(){
+  var c = window.carRadio;
+  if (!c || !c.player) return;
+  c.want = '$video'; c.state = 'wait';
+  Promise.resolve(c.player.loadContent({video: c.want})).then(function(){ c.player.play(); });
+})()"""
 
 /** Where the middle of the player is, as parts of the page's width and height: "0.5,0.4". */
 const val PLACE_SCRIPT = """(function(){
@@ -84,9 +94,11 @@ class Stations(private val context: Context, private val holder: FrameLayout) {
     private var web: WebView? = null
     private var waited = 0
     private var quiet = 0
+    private var switching = false
 
     fun play(s: Station) {
         if (RadioService.on) RadioService.toggle(context)
+        web?.let { return turnTo(s, it) }
         stop()
         val page = try {
             webView()
@@ -98,12 +110,25 @@ class Stations(private val context: Context, private val holder: FrameLayout) {
         web = page
         waited = 0
         quiet = 0
+        switching = false
         // Small, so the player picks a light stream, but really on screen, so it is allowed to start.
         holder.addView(page, FrameLayout.LayoutParams(480, 480))
         page.loadUrl(s.url)
         context.startForegroundService(Intent(context, StationService::class.java))
         change(RadioState.CONNECTING)
         handler.postDelayed(look, 1000)
+    }
+
+    /** From one station to the next: a player that works already needs about a second instead of a whole page. */
+    private fun turnTo(s: Station, page: WebView) {
+        switching = state == RadioState.PLAYING
+        now = s
+        waited = 0
+        quiet = 0
+        if (switching) page.evaluateJavascript(switchScript(s.video), null) else page.loadUrl(s.url)
+        context.startForegroundService(Intent(context, StationService::class.java)) // the new name
+        state = RadioState.CONNECTING
+        onChange?.invoke()
     }
 
     @SuppressLint("SetJavaScriptEnabled") // the official player needs it; other sites are refused below
@@ -133,12 +158,17 @@ class Stations(private val context: Context, private val holder: FrameLayout) {
     fun heard(says: String) {
         if (says == "playing") {
             quiet = 0
+            switching = false
             return change(RadioState.PLAYING)
         }
         if (state == RadioState.CONNECTING) {
             if (++waited > 60) return end(RadioState.FAILED)
             when {
-                says == "error" && waited % 15 == 0 -> web?.reload() // mobile coverage comes and goes
+                switching && waited == 10 -> { // the short way failed, so load the station's own page
+                    switching = false
+                    now?.let { web?.loadUrl(it.url) }
+                }
+                says == "error" && waited % 15 == 0 -> now?.let { web?.loadUrl(it.url) } // mobile coverage comes and goes
                 says == "blocked" && waited % 6 == 0 -> press() // the player waits for a tap
                 says in listOf("paused", "blocked") && waited % 3 == 0 -> web?.evaluateJavascript(PLAY_SCRIPT, null)
             }
