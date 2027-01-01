@@ -54,8 +54,8 @@ class RadioService : Service() {
         var onStep: ((Int) -> Unit)? = null
         private var playing: RadioService? = null
 
-        /** How loud the radio is at this moment, from 0 to 1. */
-        fun level() = playing?.run { player?.let { tap.at(it.currentPosition - startedAt) } } ?: 0f
+        /** The equalizer's columns at this moment. */
+        fun columns() = playing?.run { player?.let { tap.at(it.currentPosition - startedAt) } } ?: FloatArray(BANDS)
         val on get() = state == RadioState.CONNECTING || state == RadioState.PLAYING
 
         fun url(c: Context): String =

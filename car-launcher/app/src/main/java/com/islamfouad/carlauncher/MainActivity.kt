@@ -554,7 +554,7 @@ class MainActivity : Activity() {
         checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
     override fun onRequestPermissionsResult(request: Int, permissions: Array<out String>, results: IntArray) {
-        if (request == ASK_MEASURE) return if (mayMeasure()) build() else say("الموجة هتفضل ثابتة في الإذاعات دي")
+        if (request == ASK_MEASURE) return if (mayMeasure()) build() else say("المؤشر هيفضل ثابت في الإذاعات دي")
         if (request != ASK_LOCATION) return
         if (hasLocation()) startGps() else say("من غير إذن الموقع، اختار المدينة من القايمة")
     }
@@ -642,13 +642,13 @@ class MainActivity : Activity() {
     private val output = OutputLevel()
     private fun mayMeasure() = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-    private fun soundNow(): Float? = when {
+    private fun soundNow(): FloatArray? = when {
         Stations.state == RadioState.PLAYING -> if (mayMeasure() && !output.broken) output.read() else null
-        RadioService.state == RadioState.PLAYING -> RadioService.level()
+        RadioService.state == RadioState.PLAYING -> RadioService.columns()
         else -> null
     }
 
-    private fun askMeasure() = AlertDialog.Builder(this).setTitle("موجة تتحرك مع الصوت")
+    private fun askMeasure() = AlertDialog.Builder(this).setTitle("مؤشر يتحرك مع الصوت")
         .setMessage("أندرويد هيطلب إذن اسمه «تسجيل الصوت»، لأن مفيش إذن أصغر منه لقياس علو الصوت.\n\nاللانشر بيقيس علو الصوت اللي طالع من الشاشة بس. مش بيسجّل ولا بيبعت أي حاجة.")
         .setPositiveButton("تمام") { _, _ -> requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), ASK_MEASURE) }
         .setNegativeButton("لأ", null).show()
@@ -682,11 +682,11 @@ class MainActivity : Activity() {
         space(8)
         addView(FrameLayout(context).apply {
             background = Card(dark, dark, 14 * k)
-            addView(Wave(context, k, gold, ::soundNow) { lamp.level = it }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
-                .apply { setMargins(px(14), px(8), px(14), px(8)) })
+            addView(Equalizer(context, k, gold, ::soundNow) { lamp.level = it }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
+                .apply { setMargins(px(18), px(12), px(18), px(12)) })
             if (Stations.state == RadioState.PLAYING && !mayMeasure()) {
-                addView(text("اضغط هنا علشان الموجة تتحرك مع الصوت", 21, R.font.cairo_bold, Color.WHITE).apply {
-                }, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = px(22) })
+                addView(text("اضغط هنا علشان المؤشر يتحرك مع الصوت", 21, R.font.cairo_bold, Color.WHITE).apply {
+                }, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
                 tap { askMeasure() }
             }
         }, size(MATCH_PARENT, 0, 1f))

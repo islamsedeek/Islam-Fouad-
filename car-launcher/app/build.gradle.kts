@@ -17,8 +17,8 @@ android {
         applicationId = "com.islamfouad.carlauncher"
         minSdk = 26
         targetSdk = 29 // the head unit really runs Android 10
-        versionCode = 11
-        versionName = "1.10"
+        versionCode = 12
+        versionName = "1.11"
     }
     signingConfigs {
         if (keyFile.exists()) create("release") {

@@ -402,13 +402,14 @@ class LauncherTest {
         val player = MainActivity::class.java.getDeclaredField("stations").apply { isAccessible = true }.get(a) as Stations
         player.heard("playing"); settle()
         assertNotNull(a.label("ON"))
-        assertNotNull(a.label("اضغط هنا علشان الموجة تتحرك مع الصوت"))
+        assertNotNull(a.label("اضغط هنا علشان المؤشر يتحرك مع الصوت"))
         a.shot("radio_ask")
         shadowOf(context).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
         a.tap("الرئيسية"); a.tap("الإذاعة")
-        assertEquals(null, a.label("اضغط هنا علشان الموجة تتحرك مع الصوت"))
-        views(a.content()).filterIsInstance<Wave>().single().let { w ->
-            for (i in 0 until 60) w.push((.5 + .32 * Math.sin(i * .9) + .18 * Math.sin(i * .37)).toFloat())
+        assertEquals(null, a.label("اضغط هنا علشان المؤشر يتحرك مع الصوت"))
+        views(a.content()).filterIsInstance<Equalizer>().single().let { e ->
+            val voice = FloatArray(BANDS) { i -> (.5 + .3 * Math.sin(i * .6) - .012 * i + .1 * Math.sin(i * 2.3)).toFloat() }
+            repeat(30) { e.move(voice) }
         }
         a.shot("radio_stations")
         controller.pause().stop() // the map is open
@@ -445,16 +446,24 @@ class LauncherTest {
         assertEquals(false, isOfficial(android.net.Uri.parse("https://maspero.eg.example.com/")))
     }
 
-    @Test fun wavesFollowTheSound() {
+    @Test fun columnsFollowTheSound() {
         val tap = LevelTap()
-        tap.flush(1000, 1, androidx.media3.common.C.ENCODING_PCM_16BIT) // 50 samples are one step
-        val sound = java.nio.ByteBuffer.allocateDirect(200).order(java.nio.ByteOrder.nativeOrder())
-        for (i in 0 until 100) sound.putShort(if (i < 50) 0 else (if (i % 2 == 0) 12000 else -12000).toShort())
+        tap.flush(44100, 2, androidx.media3.common.C.ENCODING_PCM_16BIT)
+        val frames = 2205 // one step
+        val sound = java.nio.ByteBuffer.allocateDirect(frames * 3 * 4).order(java.nio.ByteOrder.nativeOrder())
+        for (step in 0..2) for (i in 0 until frames) {
+            val hz = listOf(0, 200, 3000)[step]
+            val v = (8000 * Math.sin(2 * Math.PI * hz * i / 44100)).toInt().toShort()
+            sound.putShort(v).putShort(v)
+        }
         sound.flip()
         tap.handleBuffer(sound)
-        assertEquals(0f, tap.at(10))
-        assertEquals(true, tap.at(60) > .8f)
-        assertEquals(0f, tap.at(500)) // not decoded yet
+        fun highest(ms: Long) = tap.at(ms).run { indices.maxByOrNull { this[it] }!! }
+        assertEquals(0f, tap.at(10).maxOrNull())
+        assertEquals(true, tap.at(60).maxOrNull()!! > .7f)
+        assertEquals(4, highest(60)) // 200 Hz
+        assertEquals(18, highest(110)) // 3 kHz
+        assertEquals(0f, tap.at(500).maxOrNull()) // not decoded yet
     }
 
     @Test fun digits() = assertEquals("٣:١٥", arabicDigits("3:15"))
