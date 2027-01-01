@@ -37,10 +37,10 @@ class Scene(private val w: Int, private val h: Int, private val k: Float, val ta
 
 /** How bright a flame behind glass is at [s] seconds, about 0.6 to 1: a slow breath, a faint tremble and now and then a small dip. */
 fun flame(s: Float): Float {
-    val breath = .055f * sin(1.3f * s) + .045f * sin(2.9f * s + 1)
-    val tremble = .042f * sin(8.3f * s + 2) + .02f * sin(13.1f * s + .5f)
+    val breath = .065f * sin(1.3f * s) + .055f * sin(2.9f * s + 1)
+    val tremble = .056f * sin(8.3f * s + 2) + .028f * sin(13.1f * s + .5f)
     val draught = maxOf(0f, sin(.53f * s) * sin(.91f * s + 2) - .55f) * .28f // moving air
-    return (.84f + breath + tremble - draught).coerceIn(.6f, 1f)
+    return (.82f + breath + tremble - draught).coerceIn(.6f, 1f)
 }
 
 /** The steps of the lamps' light. At 0 they are out. */
@@ -79,7 +79,7 @@ class Room(c: Context, private val scene: Scene, private val base: Bitmap, priva
         c.drawColor(0xff3a2c1f.toInt()) // only seen on screens longer than the picture
         c.drawBitmap(base, null, scene.picture, picture)
         if (lights.isEmpty()) return
-        val now = SystemClock.uptimeMillis() % 1_000_000 / 1000f * .5f // calmer than a real flame, as the driver asked
+        val now = SystemClock.uptimeMillis() % 1_000_000 / 1000f * .62f // calmer than a real flame, as the driver asked
         val times = scene.lamps.indices.map { now + it * 37.3f } // the two never move together
         lights.forEachIndexed { i, light ->
             add.alpha = ((flame(times[i]) - .2f) / .8f * step / BRIGHTEST * 255).toInt()
@@ -92,7 +92,7 @@ class Room(c: Context, private val scene: Scene, private val base: Bitmap, priva
         val f = flame(t) * (.45f + .55f * step / BRIGHTEST) // a wick turned down gives a small flame
         val u = l.height() / 100
         val x = l.centerX(); val foot = l.bottom - 31.5f * u
-        val sway = (sin(2.7f * t) + .6f * sin(6.1f * t + 1)) * 1f * u
+        val sway = (sin(2.7f * t) + .6f * sin(6.1f * t + 1)) * 1.2f * u
         val wide = u * (12 + 7 * f)
         place.setScale(wide, wide * 1.25f)
         place.postTranslate(x + sway * .5f, foot - 7 * u)
