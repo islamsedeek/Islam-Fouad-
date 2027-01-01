@@ -1,8 +1,6 @@
 package com.islamfouad.carlauncher
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -16,66 +14,11 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.StateListDrawable
 import android.view.View
-import java.util.Random
-import kotlin.math.cos
-import kotlin.math.sin
 
-// An old radio, drawn here so that its needle, light and names are real.
+// The parts of the old radio that change: its dial with the needle, and its keys. The rest is in the picture of the room.
 
 const val INK = 0xff2c180d.toInt()
 const val NEEDLE = 0xffd93a10.toInt()
-private const val IVORY = 0xfff4ead6.toInt()
-
-private fun down(h: Float, vararg colors: Int) = LinearGradient(0f, 0f, 0f, h, colors, null, Shader.TileMode.CLAMP)
-
-/** Worn metal with a dark front plate in a chrome frame. */
-class RadioBody(c: Context, private val k: Float) : View(c) {
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private var metal: Shader? = null
-
-    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
-        if (w < 3 || h < 3) return
-        // A third of the size is enough for soft spots, and light on memory.
-        val b = Bitmap.createBitmap(w / 3, h / 3, Bitmap.Config.RGB_565)
-        val c = Canvas(b)
-        val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        p.shader = down(b.height.toFloat(), 0xffa39181.toInt(), 0xff7c675a.toInt(), 0xff58453b.toInt(), 0xff3c2d26.toInt())
-        c.drawPaint(p)
-        val r = Random(7) // the same wear every time
-        repeat(70) { i ->
-            val edge = i % 4
-            val x = when (edge) { 0 -> r.nextFloat() * 14; 1 -> b.width - r.nextFloat() * 14; else -> r.nextFloat() * b.width }
-            val y = when (edge) { 2 -> r.nextFloat() * 9; 3 -> b.height - r.nextFloat() * 9; else -> r.nextFloat() * b.height }
-            val size = 6 + r.nextFloat() * 24
-            p.shader = RadialGradient(x, y, size, 0x99a84f22.toInt(), 0x00a84f22, Shader.TileMode.CLAMP)
-            c.drawCircle(x, y, size, p)
-        }
-        p.shader = null
-        repeat(500) {
-            p.color = if (it % 3 == 0) 0x40d98a55 else 0x40261510
-            c.drawCircle(r.nextFloat() * b.width, r.nextFloat() * b.height, .4f + r.nextFloat(), p)
-        }
-        metal = BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
-            setLocalMatrix(Matrix().apply { setScale(w / b.width.toFloat(), h / b.height.toFloat()) })
-        }
-    }
-
-    override fun onDraw(c: Canvas) {
-        val w = width.toFloat(); val h = height.toFloat()
-        fill.shader = metal
-        c.drawRoundRect(0f, 0f, w, h, 44 * k, 44 * k, fill)
-        line.shader = down(h, 0x90ffffff.toInt(), 0x10ffffff, 0x80000000.toInt())
-        line.strokeWidth = 4 * k
-        c.drawRoundRect(2 * k, 2 * k, w - 2 * k, h - 2 * k, 42 * k, 42 * k, line)
-        val e = 18 * k
-        fill.shader = down(h, 0xff3a332d.toInt(), 0xff4b4239.toInt(), 0xff2a241f.toInt())
-        c.drawRoundRect(e, e, w - e, h - e, 30 * k, 30 * k, fill)
-        line.shader = down(h, 0xfff1ebe2.toInt(), 0xff8d8378.toInt(), 0xffd6cdc1.toInt(), 0xff6c6258.toInt())
-        line.strokeWidth = 5 * k
-        c.drawRoundRect(e, e, w - e, h - e, 30 * k, 30 * k, line)
-    }
-}
 
 /** The glass with its scale. It lights up while the radio is on, and the needle stands at [at] of the [marks], which are parts of the width. */
 class Dial(c: Context, private val k: Float, private val marks: List<Float>, private val at: Int, private val lit: Boolean, face: Typeface) : View(c) {
@@ -135,68 +78,15 @@ class Dial(c: Context, private val k: Float, private val marks: List<Float>, pri
         c.clipPath(round)
         line.color = 0x14ffffff
         c.drawOval(-w * .1f, -h * .9f, w * 1.1f, h * .42f, line)
-        c.restore()
+        // The shadow of its frame, which is part of the picture.
         line.style = Paint.Style.STROKE
-        line.strokeWidth = 7 * k
-        line.color = Color.BLACK // a see-through colour would dim the frame too
-        line.shader = down(h, 0xff8d8378.toInt(), 0xfff6f1e9.toInt(), 0xff7a7066.toInt(), 0xffe2dacf.toInt())
-        c.drawPath(round, line)
-        line.shader = null
-    }
-}
-
-/** A ridged copper knob with an ivory cap. [turn] is the side its arrow shows: -1 left, 1 right. */
-class Knob(c: Context, private val k: Float, private val turn: Int) : View(c) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val arrow = Path()
-
-    override fun drawableStateChanged() {
-        super.drawableStateChanged()
-        invalidate()
-    }
-
-    override fun onDraw(c: Canvas) {
-        val x = width / 2f; val y = height / 2f; val r = minOf(x, y) - 4 * k
-        paint.style = Paint.Style.FILL
-        paint.shader = null
-        paint.color = 0x60000000
-        c.drawCircle(x + 3 * k, y + 5 * k, r, paint)
-        paint.color = Color.BLACK // a see-through colour would dim the metal too
-        paint.shader = LinearGradient(x - r, y - r, x + r, y + r, 0xffe09a68.toInt(), 0xff5c2f18.toInt(), Shader.TileMode.CLAMP)
-        c.drawCircle(x, y, r, paint)
-        paint.shader = null
-        paint.color = 0x80301408.toInt()
-        paint.strokeWidth = 2.5f * k
-        for (i in 0 until 48) {
-            val a = i * Math.PI.toFloat() / 24
-            c.drawLine(x + cos(a) * r * .84f, y + sin(a) * r * .84f, x + cos(a) * r * .98f, y + sin(a) * r * .98f, paint)
+        for (i in 1..5) {
+            line.color = 0x26000000
+            line.strokeWidth = i * 4 * k
+            c.drawPath(round, line)
         }
-        val active = isPressed || isFocused
-        paint.color = Color.BLACK
-        paint.shader = RadialGradient(x - r * .25f, y - r * .3f, r * 1.15f,
-            intArrayOf(if (active) 0xffffe08a.toInt() else Color.WHITE, if (active) 0xfff6c52f.toInt() else IVORY, if (active) 0xffb9851a.toInt() else 0xffa59a88.toInt()),
-            floatArrayOf(0f, .55f, 1f), Shader.TileMode.CLAMP)
-        c.drawCircle(x, y, r * .78f, paint)
-        paint.shader = null
-        paint.color = INK
-        val s = r * .3f * turn
-        arrow.reset()
-        arrow.moveTo(x - s * .7f, y - r * .34f); arrow.lineTo(x + s, y); arrow.lineTo(x - s * .7f, y + r * .34f); arrow.close()
-        c.drawPath(arrow, paint)
-    }
-}
-
-/** Faint copper slats behind the equalizer. */
-class Grille(c: Context, private val k: Float) : View(c) {
-    private val paint = Paint()
-
-    override fun onDraw(c: Canvas) {
-        var y = 15 * k
-        while (y < height - 6 * k) {
-            paint.color = 0x66b8693c
-            c.drawRect(3 * k, y, width - 3 * k, y + 2.5f * k, paint)
-            y += 17 * k
-        }
+        c.restore()
+        line.style = Paint.Style.FILL
     }
 }
 

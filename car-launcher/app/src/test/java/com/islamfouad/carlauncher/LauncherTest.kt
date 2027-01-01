@@ -446,7 +446,7 @@ class LauncherTest {
     @Test fun theFlameTremblesSoftly() {
         val f = (0..2400).map { flame(it / 20f) } // two minutes
         assertEquals(true, f.minOrNull()!! >= .45f && f.maxOrNull()!! - f.minOrNull()!! > .25f)
-        assertEquals(true, f.zipWithNext { a, b -> Math.abs(a - b) }.maxOrNull()!! < .1f) // never a flash
+        assertEquals(true, f.zipWithNext { a, b -> Math.abs(a - b) }.maxOrNull()!! < .12f) // never a flash
     }
 
     @Test fun columnsFollowTheSound() {

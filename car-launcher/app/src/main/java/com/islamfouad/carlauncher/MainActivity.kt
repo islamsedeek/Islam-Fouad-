@@ -313,7 +313,7 @@ class MainActivity : Activity() {
         page.addView(when (this.page) { PRAY -> prayerPage(); RADIO -> View(this); APPS -> appsPage(); LOOK -> lookPage(); WALLS -> wallsPage(); else -> if (tall) tallHome() else homePage() },
             size(MATCH_PARENT, 0, 1f))
         root.addView(page, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        scene?.let { root.addView(radioPage(), at(it.radio)) }
+        scene?.let { radio(it) } ?: roomPictures.clear()
         showTime()
         showLeft()
         showMedia()
@@ -322,18 +322,23 @@ class MainActivity : Activity() {
     private fun at(r: android.graphics.RectF) = FrameLayout.LayoutParams(r.width().toInt(), r.height().toInt(), Gravity.TOP or Gravity.LEFT)
         .apply { leftMargin = r.left.toInt(); topMargin = r.top.toInt() }
 
-    /** The wall behind the radio. A tap on either lamp lights both or puts them out. */
+    /** Kept while the radio is open, as each change redraws the page. */
+    private val roomPictures = mutableMapOf<Int, Bitmap>()
+
+    /** The wall, the shelf and the radio. A tap on either lamp lights both or puts them out. */
     private fun addRoom(scene: Scene) {
         val lit = prefs.getBoolean("lamps", true)
-        val full = { FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT) }
-        root.addView(Wall(this, k, scene), full())
+        fun load(id: Int) = roomPictures.getOrPut(id) { BitmapFactory.decodeResource(resources, id) }
+        val (dark, low, left, right) = if (scene.tall) listOf(R.drawable.room_tall_dark, R.drawable.room_tall_low, R.drawable.room_tall_left, R.drawable.room_tall_right)
+        else listOf(R.drawable.room_car_dark, R.drawable.room_car_low, R.drawable.room_car_left, R.drawable.room_car_right)
+        root.addView(Room(this, scene, load(if (lit) low else dark), if (lit) listOf(load(left), load(right)) else emptyList()),
+            FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         scene.lamps.forEach { place ->
-            root.addView(OilLamp(this).apply {
+            root.addView(View(this).apply {
                 contentDescription = if (lit) "اطفي اللمبة" else "ولّع اللمبة"
                 tap { prefs.edit().putBoolean("lamps", !lit).apply(); build() }
             }, at(place))
         }
-        if (lit) root.addView(LampLight(this, k, scene.lamps), full())
     }
 
     private fun pickNote() = picking?.let { "اختار تطبيق لزر ${it.label ?: "الاختصار"}" }
@@ -716,36 +721,43 @@ class MainActivity : Activity() {
         requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), ASK_MEASURE)
     }
 
-    private fun radioPage() = FrameLayout(this).apply {
+    /** Lays what changes on the picture of the radio. */
+    private fun radio(scene: Scene) {
         val playing = RadioState.PLAYING in listOf(RadioService.state, Stations.state)
         val now = tuned
-        fun full() = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
-        addView(RadioBody(context, k), full())
-        val lamp = Lamp(context, playing)
+        val lamp = Lamp(this, playing)
         // Long names get more of the scale. On a phone they are on keys, so the marks are even.
         val widths = if (tall) channels.map { 1f } else text("", 20, R.font.cairo_extrabold).paint.let { pen -> channels.map { pen.measureText(it) + 14 * k } }
         val marks = widths.indices.map { i -> (widths.take(i).sum() + widths[i] / 2) / widths.sum() }
+        fun full() = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
+        val title = text(if (now == 0) STATION else channels[now], if (tall) 31 else 35, R.font.cairo_extrabold, INK)
+        val status = text(when {
+            Stations.state == RadioState.CONNECTING -> "جاري التشغيل…"
+            RadioService.state == RadioState.CONNECTING && RadioService.problem != null -> "بحاول تاني: ${RadioService.problem}"
+            RadioService.state == RadioState.CONNECTING -> "جاري الاتصال…"
+            playing -> "شغّالة دلوقتي"
+            now > 0 && Stations.state == RadioState.FAILED -> "الإذاعة ماشتغلتش. اتأكد من النت وجرّب تاني"
+            now == 0 && RadioService.state == RadioState.FAILED -> "الإذاعة مش شغّالة: ${RadioService.problem}"
+            now == 0 && autoRadio.enabled && !phone -> "هتشتغل لوحدها من المشوار الجاي أول ما النت يوصل"
+            else -> "محتاجة إنترنت"
+        }, if (tall) 17 else 19, R.font.cairo_bold, INK)
 
-        val glass = FrameLayout(context).apply {
+        root.addView(FrameLayout(this).apply {
             addView(Dial(context, k, marks, now, radioOn, resources.getFont(R.font.cairo_bold)), full())
             addView(column().apply {
                 addView(row().apply {
-                    setPadding(px(34), 0, px(24), 0)
-                    addView(column().apply {
-                        addView(text(if (now == 0) STATION else channels[now], 35, R.font.cairo_extrabold, INK), size(MATCH_PARENT, -2))
-                        addView(text(when {
-                            Stations.state == RadioState.CONNECTING -> "جاري التشغيل…"
-                            RadioService.state == RadioState.CONNECTING && RadioService.problem != null -> "بحاول تاني: ${RadioService.problem}"
-                            RadioService.state == RadioState.CONNECTING -> "جاري الاتصال…"
-                            playing -> "شغّالة دلوقتي"
-                            now > 0 && Stations.state == RadioState.FAILED -> "الإذاعة ماشتغلتش. اتأكد من النت وجرّب تاني"
-                            now == 0 && RadioService.state == RadioState.FAILED -> "الإذاعة مش شغّالة: ${RadioService.problem}"
-                            now == 0 && autoRadio.enabled -> "هتشتغل لوحدها من المشوار الجاي أول ما النت يوصل"
-                            else -> "محتاجة إنترنت في العربية"
-                        }, 19, R.font.cairo_bold, INK).apply { if (tall) maxLines = 2 }, size(MATCH_PARENT, -2))
+                    setPadding(px(30), 0, px(20), 0)
+                    if (tall) addView(column().apply {
+                        addView(title, size(MATCH_PARENT, -2))
+                        addView(status, size(MATCH_PARENT, -2))
                     }, size(0, -2, 1f))
+                    else {
+                        addView(title, wrap())
+                        space(22)
+                        addView(status, size(0, -2, 1f))
+                    }
                     addView(text(if (playing) "ON" else "OFF", 27, R.font.cairo_extrabold, if (playing) 0xffb01c08.toInt() else 0xa02c180d.toInt()), wrap())
-                    addView(lamp, size(px(76), px(76)))
+                    addView(lamp, size(px(72), px(72)))
                 }, size(MATCH_PARENT, 0, 1f))
                 if (tall) addView(View(context), size(1, px(138))) // the names are on keys below
                 else addView(row().apply {
@@ -756,23 +768,22 @@ class MainActivity : Activity() {
                             setTextColor(states(if (i == now) 0xffa81f06.toInt() else INK, INK))
                             gravity = Gravity.CENTER_HORIZONTAL
                             textAlignment = View.TEXT_ALIGNMENT_GRAVITY
-                            setPadding(0, px(6), 0, 0)
+                            setPadding(0, px(3), 0, 0)
                             background = Card(Color.TRANSPARENT, 0x80fff3c4.toInt(), 14 * k)
                             tap { tune(i) }
                         }, size(0, MATCH_PARENT, widths[i]))
                     }
                 }, size(MATCH_PARENT, px(168)))
             }, full())
-        }
+        }, at(scene.dial))
 
-        val speaker = FrameLayout(context).apply {
+        root.addView(FrameLayout(this).apply {
             // Ivory like the knobs: softer than white at night, and darker while the radio is off.
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                if (radioOn) intArrayOf(0xfffdf6e6.toInt(), 0xffe9d9ba.toInt()) else intArrayOf(0xffb9ab92.toInt(), 0xff978870.toInt()))
-                .apply { cornerRadius = 14 * k; setStroke(px(3), 0xff2a1c12.toInt()) }
-            addView(Grille(context, k), full())
-            addView(Equalizer(context, k, 0xffa83208.toInt(), ::soundNow) { lamp.level = it }, full().apply { setMargins(px(12), px(6), px(12), px(4)) })
-        }
+                if (radioOn) intArrayOf(0xffe9dcc2.toInt(), 0xfffdf3de.toInt(), 0xffe3d0ac.toInt()) else intArrayOf(0xff85795f.toInt(), 0xffa5967a.toInt(), 0xff887a60.toInt()))
+                .apply { cornerRadius = 11 * k }
+            addView(Equalizer(context, k, 0xffa83208.toInt(), ::soundNow) { lamp.level = it }, full().apply { setMargins(px(14), px(8), px(14), px(5)) })
+        }, at(scene.speaker))
 
         fun LinearLayout.push(s: String, weight: Float, down: Boolean = false, size: Int = 19, action: () -> Unit) =
             addView(text(s, size, R.font.cairo_extrabold, INK).apply {
@@ -785,67 +796,40 @@ class MainActivity : Activity() {
                 tap(action)
             }, size(0, MATCH_PARENT, weight))
 
-        fun knob(turn: Int, name: String) = Knob(context, k, turn).apply {
-            contentDescription = name
-            tap { step(turn) }
-        }
+        root.addView(row().apply {
+            if (now == 0 && !tall && !phone) {
+                push(if (autoRadio.enabled) "تلقائي مع العربية ✓" else "تشغيل تلقائي مع العربية", 1.3f, autoRadio.enabled) {
+                    autoRadio.enabled = !autoRadio.enabled
+                    build()
+                }
+                space(8)
+            } else if (!tall) addView(View(context), size(0, 1, .7f))
+            push(if (radioOn) "وقّف" else "شغّل", 1f, radioOn, if (tall) 32 else 27) { power() }
+            if (now == 0 && !tall) {
+                space(8)
+                push("تغيير رابط البث", 1f) { askStation() }
+            } else if (!tall) addView(View(context), size(0, 1, .7f))
+        }, at(scene.keys))
 
-        if (tall) return@apply addView(column().apply {
-            setPadding(px(36), px(36), px(36), px(36))
-            addView(glass, size(MATCH_PARENT, 0, 1f))
-            (listOf(listOf(0)) + (1 until channels.size).chunked(2)).forEach { line ->
-                space(10)
+        if (tall) root.addView(column().apply {
+            (listOf(listOf(0)) + (1 until channels.size).chunked(2)).forEachIndexed { n, line ->
+                if (n > 0) space(10)
                 addView(row().apply {
-                    line.forEachIndexed { n, i ->
-                        if (n > 0) space(10)
-                        push(channels[i], 1f, i == now, 23) { tune(i) }
+                    line.forEachIndexed { m, i ->
+                        if (m > 0) space(10)
+                        push(channels[i], 1f, i == now, 22) { tune(i) }
                     }
-                }, size(MATCH_PARENT, px(64)))
+                }, size(MATCH_PARENT, 0, 1f))
             }
-            space(14)
-            addView(speaker, size(MATCH_PARENT, px(130)))
-            space(14)
-            addView(row().apply {
-                layoutDirection = View.LAYOUT_DIRECTION_LTR
-                addView(knob(-1, "المحطة السابقة"), size(px(150), px(150)))
-                space(16)
-                addView(row().apply { push(if (radioOn) "وقّف" else "شغّل", 1f, radioOn, 32) { power() } }, size(0, px(92), 1f))
-                space(16)
-                addView(knob(1, "المحطة التالية"), size(px(150), px(150)))
-            }, size(MATCH_PARENT, -2))
-        }, full())
+        }, at(scene.names))
 
-        addView(column().apply {
-            setPadding(px(34), px(32), px(34), px(30))
-            addView(glass, size(MATCH_PARENT, 0, 1f))
-            space(14)
-            addView(row().apply {
-                layoutDirection = View.LAYOUT_DIRECTION_LTR
-                addView(knob(-1, "المحطة السابقة"), size(px(152), px(152)))
-                space(20)
-                addView(column().apply {
-                    addView(speaker, size(MATCH_PARENT, 0, 1f))
-                    space(12)
-                    addView(row().apply {
-                        layoutDirection = View.LAYOUT_DIRECTION_RTL
-                        if (now == 0 && !phone) {
-                            push(if (autoRadio.enabled) "تلقائي مع العربية ✓" else "تشغيل تلقائي مع العربية", 1.3f, autoRadio.enabled) {
-                                autoRadio.enabled = !autoRadio.enabled
-                                build()
-                            }
-                            space(8)
-                        } else addView(View(context), size(0, 1, .7f))
-                        push(if (radioOn) "وقّف" else "شغّل", 1f, radioOn, 27) { power() }
-                        if (now == 0) {
-                            space(8)
-                            push("تغيير رابط البث", 1f) { askStation() }
-                        } else addView(View(context), size(0, 1, .7f))
-                    }, size(MATCH_PARENT, px(64)))
-                }, size(0, MATCH_PARENT, 1f))
-                space(20)
-                addView(knob(1, "المحطة التالية"), size(px(152), px(152)))
-            }, size(MATCH_PARENT, px(156)))
-        }, full())
+        scene.knobs.zip(listOf(-1 to "المحطة السابقة", 1 to "المحطة التالية")).forEach { (place, knob) ->
+            root.addView(View(this).apply {
+                contentDescription = knob.second
+                background = Card(Color.TRANSPARENT, 0x70ffd76a, 999f)
+                tap { step(knob.first) }
+            }, at(place))
+        }
     }
 
     private fun askStation() {
