@@ -206,23 +206,3 @@ class Lamp(c: Context, private val lit: Boolean) : View(c) {
         c.drawCircle(x - r * .15f, y - r * .17f, r * .1f, paint)
     }
 }
-
-/** The scale of an old radio, with the needle on station [at] of [count]. */
-class Scale(c: Context, private val k: Float, private val count: Int, private val at: Int) : View(c) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-
-    override fun onDraw(c: Canvas) {
-        val cell = width / count.toFloat()
-        for (i in 0 until count * 10) {
-            val big = i % 10 == 5
-            paint.color = if (big) 0xfff6c52f.toInt() else 0x66f6c52f
-            paint.strokeWidth = (if (big) 3 else 2) * k
-            val x = i * cell / 10
-            c.drawLine(x, height * (if (big) .58f else .76f), x, height * .96f, paint)
-        }
-        val x = (at + .5f) * cell
-        paint.color = 0xffff2a1f.toInt()
-        paint.strokeWidth = 5 * k
-        c.drawLine(x, height * .5f, x, height.toFloat(), paint)
-    }
-}

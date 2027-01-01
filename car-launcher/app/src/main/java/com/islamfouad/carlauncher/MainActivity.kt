@@ -653,99 +653,111 @@ class MainActivity : Activity() {
         .setPositiveButton("تمام") { _, _ -> requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), ASK_MEASURE) }
         .setNegativeButton("لأ", null).show()
 
-    private fun radioPage() = column().apply {
-        val gold = 0xfff6c52f.toInt(); val green = 0xff0b3527.toInt(); val dark = 0xb3031c14.toInt()
+    private fun radioPage() = FrameLayout(this).apply {
         val playing = RadioState.PLAYING in listOf(RadioService.state, Stations.state)
         val now = tuned
-        setPadding(px(26), px(14), px(26), px(16))
-        background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-            if (wallpaper == null) intArrayOf(0xff0f5a43.toInt(), 0xff0b4533.toInt(), 0xff07301f.toInt())
-            else intArrayOf(0x800b4533.toInt(), 0x99083a2a.toInt(), 0xcc052418.toInt())).apply { cornerRadius = 16 * k }
+        fun full() = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
+        addView(RadioBody(context, k), full())
         val lamp = Lamp(context, playing)
-        addView(row().apply {
+
+        val glass = FrameLayout(context).apply {
+            addView(Dial(context, k, channels.size, now, radioOn, resources.getFont(R.font.cairo_bold)), full())
             addView(column().apply {
-                addView(text(if (now == 0) STATION else channels[now], 46, R.font.cairo_extrabold, gold), size(MATCH_PARENT, -2))
-                addView(text(when {
-                    Stations.state == RadioState.CONNECTING -> "جاري التشغيل…"
-                    RadioService.state == RadioState.CONNECTING && RadioService.problem != null -> "بحاول تاني: ${RadioService.problem}"
-                    RadioService.state == RadioState.CONNECTING -> "جاري الاتصال…"
-                    playing -> "شغّالة دلوقتي"
-                    now > 0 && Stations.state == RadioState.FAILED -> "الإذاعة ماشتغلتش. اتأكد من النت وجرّب تاني"
-                    now == 0 && RadioService.state == RadioState.FAILED -> "الإذاعة مش شغّالة: ${RadioService.problem}"
-                    now == 0 && autoRadio.enabled -> "هتشتغل لوحدها من المشوار الجاي أول ما النت يوصل"
-                    else -> "محتاجة إنترنت في العربية"
-                }, 21, color = 0xffd5e5dc.toInt()), size(MATCH_PARENT, -2))
-            }, size(0, -2, 1f))
-            addView(text(if (playing) "ON" else "OFF", 30, R.font.cairo_extrabold, if (playing) 0xffff6a5f.toInt() else 0x80ffffff.toInt()), wrap())
-            addView(lamp, size(px(96), px(96)))
-        }, size(MATCH_PARENT, -2))
-        space(8)
-        addView(FrameLayout(context).apply {
-            background = Card(dark, dark, 14 * k)
-            addView(Equalizer(context, k, gold, ::soundNow) { lamp.level = it }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
-                .apply { setMargins(px(18), px(12), px(18), px(12)) })
+                addView(row().apply {
+                    setPadding(px(34), px(4), px(24), 0)
+                    addView(column().apply {
+                        addView(text(if (now == 0) STATION else channels[now], 40, R.font.cairo_extrabold, INK), size(MATCH_PARENT, -2))
+                        addView(text(when {
+                            Stations.state == RadioState.CONNECTING -> "جاري التشغيل…"
+                            RadioService.state == RadioState.CONNECTING && RadioService.problem != null -> "بحاول تاني: ${RadioService.problem}"
+                            RadioService.state == RadioState.CONNECTING -> "جاري الاتصال…"
+                            playing -> "شغّالة دلوقتي"
+                            now > 0 && Stations.state == RadioState.FAILED -> "الإذاعة ماشتغلتش. اتأكد من النت وجرّب تاني"
+                            now == 0 && RadioService.state == RadioState.FAILED -> "الإذاعة مش شغّالة: ${RadioService.problem}"
+                            now == 0 && autoRadio.enabled -> "هتشتغل لوحدها من المشوار الجاي أول ما النت يوصل"
+                            else -> "محتاجة إنترنت في العربية"
+                        }, 20, R.font.cairo_bold, INK), size(MATCH_PARENT, -2))
+                    }, size(0, -2, 1f))
+                    addView(text(if (playing) "ON" else "OFF", 27, R.font.cairo_extrabold, if (playing) 0xffb01c08.toInt() else 0xa02c180d.toInt()), wrap())
+                    addView(lamp, size(px(84), px(84)))
+                }, size(MATCH_PARENT, 0, 1f))
+                addView(row().apply {
+                    layoutDirection = View.LAYOUT_DIRECTION_LTR // like the scale of a real radio
+                    channels.forEachIndexed { i, name ->
+                        addView(text(name, 21, R.font.cairo_extrabold, INK).apply {
+                            isDuplicateParentStateEnabled = false
+                            setTextColor(states(if (i == now) 0xffa81f06.toInt() else INK, INK))
+                            gravity = Gravity.CENTER_HORIZONTAL
+                            textAlignment = View.TEXT_ALIGNMENT_GRAVITY
+                            setPadding(0, px(6), 0, 0)
+                            background = Card(Color.TRANSPARENT, 0x80fff3c4.toInt(), 14 * k)
+                            tap { tune(i) }
+                        }, size(0, MATCH_PARENT, 1f))
+                    }
+                }, size(MATCH_PARENT, px(174)))
+            }, full())
+        }
+
+        val speaker = FrameLayout(context).apply {
+            background = Card(0xff120c08.toInt(), 0xff120c08.toInt(), 14 * k)
+            addView(Equalizer(context, k, 0xffffb84d.toInt(), ::soundNow) { lamp.level = it }, full().apply { setMargins(px(12), px(6), px(12), px(4)) })
+            addView(Grille(context, k), full())
             if (Stations.state == RadioState.PLAYING && !mayMeasure()) {
-                addView(text("اضغط هنا علشان المؤشر يتحرك مع الصوت", 21, R.font.cairo_bold, Color.WHITE).apply {
+                addView(text("اضغط هنا علشان المؤشر يتحرك مع الصوت", 20, R.font.cairo_bold, Color.WHITE).apply {
+                    setPadding(px(22), px(6), px(22), px(6))
+                    background = Card(0xe6120c08.toInt(), 0xe6120c08.toInt(), 999f)
                 }, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
                 tap { askMeasure() }
             }
-        }, size(MATCH_PARENT, 0, 1f))
-        space(10)
-        addView(FrameLayout(context).apply {
-            background = Card(dark, dark, 14 * k)
-            addView(Scale(context, k, channels.size, now), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-            addView(row().apply {
-                layoutDirection = View.LAYOUT_DIRECTION_LTR // like the scale of a real radio
-                channels.forEachIndexed { i, name ->
-                    addView(text(name, 21, R.font.cairo_bold, if (i == now) gold else Color.WHITE).apply {
-                        isDuplicateParentStateEnabled = false
-                        setTextColor(states(if (i == now) gold else Color.WHITE, green))
-                        gravity = Gravity.CENTER_HORIZONTAL
-                        textAlignment = View.TEXT_ALIGNMENT_GRAVITY
-                        setPadding(0, px(14), 0, 0)
-                        background = Card(Color.TRANSPARENT, gold, 14 * k)
-                        tap { tune(i) }
-                    }, size(0, MATCH_PARENT, 1f))
-                }
-            }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        }, size(MATCH_PARENT, px(138)))
-        space(12)
-        fun link(s: String, action: () -> Unit) = text(s, 20, R.font.cairo_bold, gold).apply {
-            isDuplicateParentStateEnabled = false
-            gravity = Gravity.CENTER
-            background = Card(0x9904281d.toInt(), gold, 999f)
-            setPadding(px(20), 0, px(20), 0)
-            setTextColor(states(gold, green))
-            tap(action)
         }
-        addView(row().apply {
-            addView(row().apply {
-                if (now == 0) addView(link(if (autoRadio.enabled) "تشتغل لوحدها مع العربية ✓" else "تشغيل تلقائي مع العربية") {
-                    autoRadio.enabled = !autoRadio.enabled
-                    build()
-                }, size(-2, px(56)))
-            }, size(0, -2, 1f))
+
+        fun LinearLayout.push(s: String, weight: Float, down: Boolean = false, size: Int = 19, action: () -> Unit) =
+            addView(text(s, size, R.font.cairo_extrabold, INK).apply {
+                isDuplicateParentStateEnabled = false
+                setTextColor(INK)
+                gravity = Gravity.CENTER
+                textAlignment = View.TEXT_ALIGNMENT_GRAVITY
+                background = key(k, down)
+                setPadding(px(6), 0, px(6), px(4))
+                tap(action)
+            }, size(0, MATCH_PARENT, weight))
+
+        fun knob(turn: Int, name: String) = Knob(context, k, turn).apply {
+            contentDescription = name
+            tap { step(turn) }
+        }
+
+        addView(column().apply {
+            setPadding(px(38), px(36), px(38), px(32))
+            addView(glass, size(MATCH_PARENT, 0, 1f))
+            space(14)
             addView(row().apply {
                 layoutDirection = View.LAYOUT_DIRECTION_LTR
-                fun button(res: Int, name: String, d: Int, main: Boolean, action: () -> Unit) = addView(icon(res, if (main) green else gold).apply {
-                    isDuplicateParentStateEnabled = false
-                    contentDescription = name
-                    setPadding(px(d * .27f), px(d * .27f), px(d * .27f), px(d * .27f))
-                    background = Card(if (main) gold else 0xff04281d.toInt(), if (main) Color.WHITE else gold, 999f)
-                    imageTintList = states(if (main) green else gold, green)
-                    tap(action)
-                }, size(px(d), px(d)))
-                button(R.drawable.ic_prev, "المحطة السابقة", 76, false) { step(-1) }
-                space(24)
-                button(if (radioOn) R.drawable.ic_pause else R.drawable.ic_play, if (radioOn) "وقّف" else "شغّل", 92, true) { power() }
-                space(24)
-                button(R.drawable.ic_next, "المحطة التالية", 76, false) { step(1) }
-            }, wrap())
-            addView(row().apply {
-                gravity = Gravity.CENTER_VERTICAL or Gravity.END
-                if (now == 0) addView(link("تغيير رابط البث") { askStation() }, size(-2, px(56)))
-            }, size(0, -2, 1f))
-        }, size(MATCH_PARENT, -2))
+                addView(knob(-1, "المحطة السابقة"), size(px(176), px(176)))
+                space(20)
+                addView(column().apply {
+                    addView(speaker, size(MATCH_PARENT, 0, 1f))
+                    space(12)
+                    addView(row().apply {
+                        layoutDirection = View.LAYOUT_DIRECTION_RTL
+                        if (now == 0) {
+                            push(if (autoRadio.enabled) "تشتغل لوحدها مع العربية ✓" else "تشغيل تلقائي مع العربية", 1.25f, autoRadio.enabled) {
+                                autoRadio.enabled = !autoRadio.enabled
+                                build()
+                            }
+                            space(8)
+                        } else addView(View(context), size(0, 1, .7f))
+                        push(if (radioOn) "وقّف" else "شغّل", 1f, radioOn, 27) { power() }
+                        if (now == 0) {
+                            space(8)
+                            push("تغيير رابط البث", 1f) { askStation() }
+                        } else addView(View(context), size(0, 1, .7f))
+                    }, size(MATCH_PARENT, px(70)))
+                }, size(0, MATCH_PARENT, 1f))
+                space(20)
+                addView(knob(1, "المحطة التالية"), size(px(176), px(176)))
+            }, size(MATCH_PARENT, px(190)))
+        }, full())
     }
 
     private fun askStation() {
