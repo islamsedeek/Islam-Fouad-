@@ -51,9 +51,9 @@ class RadioTest {
         }
         a.tap("صوت العرب")
         assertEquals("صوت العرب", Stations.station?.name)
-        a.tap("المحطة التالية")
+        a.tap("مقبض المحطات")
         assertEquals("راديو التعليمية", Stations.station?.name)
-        a.tap("المحطة التالية")
+        a.tap("مقبض المحطات")
         assertEquals("دراما FM والبرنامج الثقافي", Stations.station?.name)
         a.shot("radio_only_on")
         for (v in views(a.window.decorView)) if (v is TextView && v.width > 0 && v.lineCount > 0)
@@ -82,6 +82,62 @@ class RadioTest {
         assertEquals(x1, IntArray(2).also(dial::getLocationInWindow)[0] + dial.needle * dial.width, 3f)
         touch(0, x0); touch(1, x0); settle() // a tap still works
         assertEquals(true, RadioService.on || shadowOf(RuntimeEnvironment.getApplication()).nextStartedService != null)
+        Stations.stop()
+    }
+
+    @Test fun theKnobsTurn() {
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get(); settle()
+        val audio = a.getSystemService(android.media.AudioManager::class.java)
+        fun turn(name: String, degrees: Int, check: () -> Unit = {}) {
+            val knob = a.find(name); val c = IntArray(2).also(knob::getLocationInWindow)
+            val x = c[0] + knob.width / 2.0; val y = c[1] + knob.height / 2.0; val r = knob.width * .35
+            fun touch(action: Int, at: Int) { val w = Math.toRadians(at - 90.0)
+                android.view.MotionEvent.obtain(0, 10, action, (x + r * Math.cos(w)).toFloat(), (y + r * Math.sin(w)).toFloat(), 0).let { a.window.decorView.dispatchTouchEvent(it); it.recycle() } }
+            touch(0, 0)
+            val step = if (degrees > 0) 10 else -10
+            for (d in 1..Math.abs(degrees) / 10) touch(2, d * step)
+            check()
+            touch(1, degrees); settle()
+        }
+        val stream = android.media.AudioManager.STREAM_MUSIC
+        audio.setStreamVolume(stream, audio.getStreamMaxVolume(stream) / 2, 0)
+        a.tap("مقبض المحطات"); settle() // drawn again, with the volume of now
+        val before = audio.getStreamVolume(stream)
+        turn("مقبض الصوت", 90)
+        val up = audio.getStreamVolume(stream)
+        assertEquals("$before $up", true, up > before)
+        turn("مقبض الصوت", -360)
+        assertEquals(0, audio.getStreamVolume(stream))
+        turn("مقبض الصوت", 360 + 90)
+        assertEquals(audio.getStreamMaxVolume(stream), audio.getStreamVolume(stream))
+
+        val first = Stations.station
+        turn("مقبض المحطات", 180) { assertEquals(first, Stations.station) } // not before the finger leaves
+        val dial = views(a.window.decorView).filterIsInstance<Dial>().single()
+        assertEquals(true, Stations.station != null && Stations.station != first)
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(600))
+        assertEquals(true, dial.needle > .5f)
+        a.shot("knobs_turned")
+        Stations.stop()
+    }
+
+    @Test fun newsStationsPlayTheirOwnSound() {
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get(); settle()
+        a.tap("الجزيرة")
+        assertEquals("الجزيرة", RadioService.name)
+        assertEquals(null, Stations.station) // no page behind the radio
+        val service = Robolectric.buildService(RadioService::class.java).create().startCommand(0, 1); settle()
+        assertEquals("الجزيرة", a.find("جاري الاتصال…").let { RadioService.name })
+        a.shot("news")
+        a.tap("BBC عربي"); service.startCommand(0, 2); settle()
+        assertEquals("BBC عربي", RadioService.name)
+        assertEquals(true, RadioService.on)
+        a.tap("البرنامج العام") // and back to one with a page
+        assertEquals("البرنامج العام", Stations.station?.name)
+        service.destroy(); settle()
+        assertEquals(RadioState.OFF, RadioService.state)
+        for (v in views(a.window.decorView)) if (v is TextView && v.width > 0 && v.lineCount > 0)
+            assertEquals("cut: ${v.text}", 0, v.layout.getEllipsisCount(v.lineCount - 1))
         Stations.stop()
     }
 

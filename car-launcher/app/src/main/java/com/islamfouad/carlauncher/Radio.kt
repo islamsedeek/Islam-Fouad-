@@ -15,6 +15,7 @@ import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -64,18 +65,25 @@ class RadioService : Service() {
         private var playing: RadioService? = null
 
         /** The equalizer's columns at this moment. */
-        fun columns() = playing?.run { player?.let { tap.at(it.currentPosition - startedAt) } } ?: FloatArray(BANDS)
+        fun columns() = playing?.run { if (player == null) null else tap.at(heard + if (since == 0L) 0 else SystemClock.elapsedRealtime() - since) } ?: FloatArray(BANDS)
+        /** What it plays or played last. Null is the Quran radio. */
+        var station: Station? = null
+            private set
+        val name get() = station?.name ?: STATION
         val on get() = state == RadioState.CONNECTING || state == RadioState.PLAYING
 
         fun url(c: Context): String =
             c.getSharedPreferences("launcher", Context.MODE_PRIVATE).getString("station", null) ?: STATION_URL
 
+        /** [s] null is the Quran radio. Also changes the station while it plays. */
+        fun play(c: Context, s: Station?) {
+            Stations.stop()
+            station = s
+            c.startInFront(Intent(c, RadioService::class.java))
+        }
+
         fun toggle(c: Context) {
-            val i = Intent(c, RadioService::class.java)
-            if (on) c.stopService(i) else {
-                Stations.stop()
-                c.startInFront(i)
-            }
+            if (on) c.stopService(Intent(c, RadioService::class.java)) else play(c, null)
         }
     }
 
@@ -98,7 +106,9 @@ class RadioService : Service() {
     private var tries = 0
     private var away = false
     private var tap = LevelTap()
-    private var startedAt = 0L
+    private var heard = 0L // milliseconds played before the last break
+    private var since = 0L // and when it went on
+    private var loaded: Station? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -106,8 +116,6 @@ class RadioService : Service() {
         super.onCreate()
         playing = this
         session = MediaSession(this, "radio").apply {
-            setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, STATION)
-                .putString(MediaMetadata.METADATA_KEY_ARTIST, "من القاهرة").build())
             setCallback(object : MediaSession.Callback() {
                 override fun onPause() = stopSelf()
                 override fun onStop() = stopSelf()
@@ -119,7 +127,9 @@ class RadioService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, id: Int): Int {
         startForeground(1, notification())
-        if (player != null) return START_NOT_STICKY
+        if (player != null && loaded == station) return START_NOT_STICKY
+        loaded = station
+        session.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, name).build())
         if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
             problem = "تطبيق تاني ماسك الصوت"
             change(RadioState.FAILED)
@@ -135,14 +145,14 @@ class RadioService : Service() {
 
     private fun notification(): Notification {
         getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel("radio", STATION, NotificationManager.IMPORTANCE_LOW))
+            NotificationChannel("radio", "الإذاعة", NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, "radio").setSmallIcon(R.drawable.ic_radio)
-            .setContentTitle(STATION).setContentText("من القاهرة").setContentIntent(open).build()
+            .setContentTitle(name).setContentIntent(open).build()
     }
 
     /** The saved address, and its plain http form for units with a wrong date or old certificates. */
-    private fun addresses(): List<String> = url(this).let { u ->
+    private fun addresses(): List<String> = (station?.audio ?: url(this)).let { u ->
         if (u.startsWith("https://")) listOf(u, "http://" + u.removePrefix("https://")) else listOf(u)
     }
 
@@ -153,6 +163,7 @@ class RadioService : Service() {
         val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
             .setUserAgent("Mozilla/5.0 (Linux; Android 10) CarLauncher")
         val levels = LevelTap().also { tap = it }
+        heard = 0; since = 0
         val renderers = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
                 DefaultAudioSink.Builder(context).setAudioProcessors(arrayOf(TeeAudioProcessor(levels))).build()
@@ -168,9 +179,12 @@ class RadioService : Service() {
                             handler.removeCallbacksAndMessages(null)
                             tries = 0
                             problem = null
-                            if (state != RadioState.PLAYING) startedAt = currentPosition
                             change(RadioState.PLAYING)
                         } else if (now == Player.STATE_ENDED) retry() // a live stream only ends when the connection drops
+                    }
+                    override fun onIsPlayingChanged(now: Boolean) { // the place in a live stream does not tell the time played
+                        if (now) since = SystemClock.elapsedRealtime()
+                        else if (since > 0) { heard += SystemClock.elapsedRealtime() - since; since = 0 }
                     }
                     override fun onPlayerError(e: PlaybackException) {
                         problem = explain(e)

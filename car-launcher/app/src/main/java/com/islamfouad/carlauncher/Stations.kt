@@ -22,17 +22,21 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 
-/** [video] is how the broadcaster's player knows the station, as written on its page, and [short] is its name on the dial. */
-class Station(val name: String, page: Int, val video: String, val short: String = name) {
+/** [video] is how the broadcaster's player knows the station, as written on its page, [short] is its name on the
+ * dial, and [audio] is a sound stream of its own, which [RadioService] plays. */
+class Station(val name: String, page: Int, val video: String, val short: String = name, val audio: String? = null) {
     val url = "https://www.maspero.eg/stream/$page"
 }
 
-/** These have no open audio link: the broadcaster plays them only on its own pages. */
+/** The Egyptian ones have no open audio link: the broadcaster plays them only on its own pages. */
 val STATIONS = listOf(
-    Station("البرنامج العام", 10, "x8n6dt3"), Station("الشباب والرياضة", 11, "x8n6dzo"),
+    Station("البرنامج العام", 10, "x8n6dt3"), Station("الشباب والرياضة", 11, "x8n6dzo", "الشباب"),
     Station("الشرق الأوسط", 16, "x8n6drt"), Station("راديو مصر", 8, "x8n6dpk"),
     Station("صوت العرب", 9, "x8n6dqq"), Station("راديو التعليمية", 24, "xakfzv2", "التعليمية"),
     Station("دراما FM والبرنامج الثقافي", 12, "x8n6eci", "دراما FM"),
+    Station("الجزيرة", 0, "", audio = "https://live-hls-audio-web-aja.getaj.net/VOICE-AJA/index.m3u8"),
+    // BBC Arabic radio closed in 2023. Its address now carries the sound of the BBC's Arabic television.
+    Station("BBC عربي", 0, "", "BBC", "https://stream.live.vc.bbcmedia.co.uk/bbc_arabic_radio"),
 )
 
 fun isOfficial(u: Uri) = u.scheme == "https" && (u.host == "maspero.eg" || u.host == "www.maspero.eg")

@@ -47,6 +47,7 @@ import kotlin.concurrent.thread
 private const val PICK_WALLPAPER = 1
 private const val ASK_LOCATION = 2
 private const val ASK_MEASURE = 3
+private const val SWEEP = 140f // how far the volume knob turns to each side
 private const val HOME = 0
 private const val PRAY = 1
 private const val RADIO = 2
@@ -98,6 +99,7 @@ class MainActivity : Activity() {
     private val second = object : Runnable {
         override fun run() {
             showLeft()
+            showVolume()
             root.postDelayed(this, 1000)
         }
     }
@@ -319,6 +321,7 @@ class MainActivity : Activity() {
         if (radioOnly) root.systemUiVisibility = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN or
             View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
             View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        volume = null
         clock = null; half = null; date = null; hijri = null; countdown = null
         song = null; artist = null; cover = null; playButton = null
 
@@ -546,15 +549,15 @@ class MainActivity : Activity() {
     }
 
     private fun stationTile() = row().apply {
-        val playing = RadioService.on
+        val playing = RadioService.on && RadioService.station == null
         val color = if (playing) p.on else p.text
         background = if (playing) Card(p.accent, p.accent, radius()) else card()
         setPadding(px(18), 0, px(8), 0)
         addView(icon(if (playing) R.drawable.ic_pause else R.drawable.ic_quran, if (playing) p.on else p.accentOnPanel()), size(px(42), px(42)))
         space(12)
-        addView(text(if (RadioService.state == RadioState.CONNECTING) "جاري الاتصال…" else "إذاعة القرآن", 23, R.font.cairo_bold, color), size(0, -2, 1f))
+        addView(text(if (playing && RadioService.state == RadioState.CONNECTING) "جاري الاتصال…" else "إذاعة القرآن", 23, R.font.cairo_bold, color), size(0, -2, 1f))
         contentDescription = STATION
-        tap { toggleRadio() }
+        tap { if (playing) toggleRadio() else tune(0) }
         setOnLongClickListener { open(RADIO); true }
     }
 
@@ -731,15 +734,31 @@ class MainActivity : Activity() {
     private val radioOn get() = RadioService.on || Stations.station != null
     private val tuned get() = when {
         Stations.station != null -> 1 + STATIONS.indexOf(Stations.station)
-        RadioService.on -> 0
+        RadioService.on -> 1 + STATIONS.indexOf(RadioService.station) // the Quran radio is not in that list, so 0
         else -> prefs.getInt("tuned", 0).coerceIn(channels.indices)
     }
 
     private fun tune(i: Int) {
         prefs.edit().putInt("tuned", i).apply()
-        if (i > 0) stations.play(STATIONS[i - 1]) else if (!RadioService.on) toggleRadio()
+        val s = STATIONS.getOrNull(i - 1)
+        if (s == null || s.audio != null) RadioService.play(this, s) else stations.play(s)
         askMeasure()
         build()
+    }
+
+    private val sound by lazy { getSystemService(android.media.AudioManager::class.java) }
+    private var volume: TurningKnob? = null
+    private val loudest get() = sound.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+    private fun volumePercent() = sound.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) * 100 / loudest
+
+    private fun setVolume(part: Float) = try {
+        sound.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, Math.round(part * loudest), 0)
+    } catch (e: SecurityException) { // some phones refuse it while "do not disturb" is on
+    }
+
+    /** The phone's own volume keys turn the knob too. */
+    private fun showVolume() {
+        volume?.run { if (!turning) angle = volumePercent() / 100f * 2 * SWEEP - SWEEP }
     }
 
     private var needle = -1f
@@ -793,9 +812,10 @@ class MainActivity : Activity() {
     private fun radio(scene: Scene) {
         val playing = RadioState.PLAYING in listOf(RadioService.state, Stations.state)
         val now = tuned
+        val direct = now == 0 || STATIONS[now - 1].audio != null
         val lamp = Lamp(this, playing)
         // Long names get more of the scale. On a phone they are on keys, so the marks are even.
-        val widths = if (tall) channels.map { 1f } else text("", 19, R.font.cairo_extrabold).paint.let { pen -> dialNames.map { pen.measureText(it) + 12 * k } }
+        val widths = if (tall) channels.map { 1f } else text("", 18, R.font.cairo_extrabold).paint.let { pen -> dialNames.map { pen.measureText(it) + 10 * k } }
         val marks = widths.indices.map { i -> (widths.take(i).sum() + widths[i] / 2) / widths.sum() }
         fun full() = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
         fun put(v: View, place: android.graphics.RectF, share: Float) { shaded += v to share; root.addView(v, at(place)) }
@@ -806,23 +826,27 @@ class MainActivity : Activity() {
             RadioService.state == RadioState.CONNECTING && RadioService.problem != null -> "بحاول تاني: ${RadioService.problem}"
             RadioService.state == RadioState.CONNECTING -> "جاري الاتصال…"
             playing -> "شغّالة دلوقتي"
-            now > 0 && Stations.state == RadioState.FAILED -> "الإذاعة ماشتغلتش. اتأكد من النت وجرّب تاني"
-            now == 0 && RadioService.state == RadioState.FAILED -> "الإذاعة مش شغّالة: ${RadioService.problem}"
+            !direct && Stations.state == RadioState.FAILED -> "الإذاعة ماشتغلتش. اتأكد من النت وجرّب تاني"
+            direct && RadioService.state == RadioState.FAILED -> "الإذاعة مش شغّالة: ${RadioService.problem}"
             now == 0 && autoRadio.enabled && !phone -> "هتشتغل لوحدها من المشوار الجاي أول ما النت يوصل"
             else -> "محتاجة إنترنت"
         }, if (tall) 17 else 19, R.font.cairo_bold, INK)
 
         if (needle < 0) needle = marks[now]
-        val dial = Dial(this, k, marks, needle, radioOn, resources.getFont(R.font.cairo_bold)) { needle = it }
-        dial.slideTo(marks[now])
-        put(TuningGlass(this) { place, left ->
+        var tuner: TurningKnob? = null
+        val dial = Dial(this, k, marks, needle, radioOn, resources.getFont(R.font.cairo_bold)) {
+            needle = it
+            tuner?.angle = (it - .5f) * 360 // one turn for the whole scale
+        }
+        fun pull(place: Float, left: Boolean) {
             val near = marks.indices.minByOrNull { kotlin.math.abs(marks[it] - place) }!!
             pulling = !left
             dial.needle = place
             title.text = if (near == 0) STATION else channels[near]
             status.text = ""
             if (left) if (near == now && radioOn) build() else tune(near)
-        }.apply {
+        }
+        put(TuningGlass(this, ::pull).apply {
             addView(dial, full())
             addView(column().apply {
                 addView(row().apply {
@@ -843,7 +867,7 @@ class MainActivity : Activity() {
                 else addView(row().apply {
                     layoutDirection = View.LAYOUT_DIRECTION_LTR // like the scale of a real radio
                     dialNames.forEachIndexed { i, name ->
-                        addView(text(name, 19, R.font.cairo_extrabold, INK).apply {
+                        addView(text(name, 18, R.font.cairo_extrabold, INK).apply {
                             contentDescription = channels[i]
                             isDuplicateParentStateEnabled = false
                             setTextColor(states(if (i == now) 0xffa81f06.toInt() else INK, INK))
@@ -895,17 +919,35 @@ class MainActivity : Activity() {
 
         if (tall) root.addView(column().apply {
             channels.indices.chunked(2).forEachIndexed { n, line ->
-                if (n > 0) space(10)
+                if (n > 0) space(7)
                 addView(row().apply {
                     line.forEachIndexed { m, i ->
                         if (m > 0) space(10)
-                        push(dialNames[i], 1f, i == now, 22) { tune(i) }
+                        push(dialNames[i], 1f, i == now, 20) { tune(i) }
                     }
                 }, size(MATCH_PARENT, 0, 1f))
             }
         }, at(scene.names))
 
-        scene.knobs.zip(listOf(-1 to "المحطة السابقة", 1 to "المحطة التالية")).forEach { (place, knob) ->
+        // On a phone the knobs turn: the left one tunes and the right one is the volume. In the car a tap is safer.
+        if (phone) {
+            tuner = TurningKnob(this, k) { by, left -> pull((dial.needle + by / 360).coerceIn(.02f, .98f), left) }.apply {
+                contentDescription = "مقبض المحطات"
+                angle = (needle - .5f) * 360
+                setOnClickListener { step(1) }
+            }
+            val usual = status.text
+            volume = TurningKnob(this, k) { by, left ->
+                val knob = volume!!
+                knob.angle = (knob.angle + by).coerceIn(-SWEEP, SWEEP)
+                setVolume((knob.angle + SWEEP) / (2 * SWEEP))
+                status.text = arabicDigits("الصوت ${volumePercent()}٪")
+                if (left) status.postDelayed({ if (volume?.turning == false) status.text = usual }, 1500)
+            }.apply { contentDescription = "مقبض الصوت" }
+            showVolume()
+            root.addView(tuner, at(scene.caps[0]))
+            root.addView(volume, at(scene.caps[1]))
+        } else scene.knobs.zip(listOf(-1 to "المحطة السابقة", 1 to "المحطة التالية")).forEach { (place, knob) ->
             root.addView(View(this).apply {
                 contentDescription = knob.second
                 background = Card(Color.TRANSPARENT, 0x70ffd76a, 999f)
@@ -913,6 +955,7 @@ class MainActivity : Activity() {
             }, at(place))
         }
         shade(prefs.getInt("light", 3))
+        dial.slideTo(marks[now]) // last, so that the knob turns with it
     }
 
     private fun askStation() {
@@ -1167,7 +1210,7 @@ class MainActivity : Activity() {
     private fun showMedia() {
         val title = song ?: return
         // Known without any permission, unlike other players.
-        val name = Stations.station?.name ?: STATION.takeIf { RadioService.on }
+        val name = Stations.station?.name ?: RadioService.name.takeIf { RadioService.on }
         val radio = name != null
         title.text = when {
             radio && RadioState.CONNECTING in listOf(RadioService.state, Stations.state) -> "جاري الاتصال: $name"

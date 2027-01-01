@@ -27,6 +27,13 @@ class Scene(private val w: Int, private val h: Int, private val k: Float, val ta
     val dial = if (tall) box(-264, 652, 264, 888) else box(-482, 256, 482, 501)
     val speaker = if (tall) box(-264, 256, 264, 366) else box(-310, 162, 310, 242)
     val knobs = (if (tall) listOf(-189 to 167, 189 to 167) else listOf(-406 to 164, 406 to 164)).map { (x, y) -> box(x - 76, y - 76, x + 76, y + 76) }
+    /** The caps stand out towards the eye, so in the picture they are a little further out than the knobs' feet. */
+    val caps = knobs.map { b ->
+        val eye = if (tall) 1120 else 700
+        val x = w / 2f + (b.centerX() - w / 2f) * 1.0228f
+        val y = h - (eye + ((h - b.centerY()) / k - eye) * 1.0228f) * k
+        RectF(x - 76 * k, y - 76 * k, x + 76 * k, y + 76 * k)
+    }
     /** The row with the power key, and on a phone the keys of the stations. */
     val keys = if (tall) box(-98, 125, 98, 209) else box(-310, 92, 310, 152)
     val names = box(-264, 380, 264, 640)

@@ -56,7 +56,7 @@ class PhoneTest {
         a.tap("الإذاعة")
         a.tap("صوت العرب")
         assertEquals("صوت العرب", Stations.station?.name)
-        a.tap("المحطة التالية")
+        a.tap("مقبض المحطات")
         assertEquals("راديو التعليمية", Stations.station?.name)
         a.shot("phone_radio_on")
         a.tap("وقّف")

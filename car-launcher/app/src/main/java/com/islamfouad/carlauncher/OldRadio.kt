@@ -14,11 +14,13 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.StateListDrawable
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.widget.FrameLayout
 import kotlin.math.abs
+import kotlin.math.atan2
 
 // The parts of the old radio that change: its dial with the needle, and its keys. The rest is in the picture of the room.
 
@@ -112,6 +114,56 @@ class Dial(c: Context, private val k: Float, private val marks: List<Float>, nee
         }
         c.restore()
         line.style = Paint.Style.FILL
+    }
+}
+
+/** The mark on a knob of the picture, and the finger that turns it. [turned] gets the degrees, clockwise, and whether the finger has left. */
+class TurningKnob(c: Context, private val k: Float, private val turned: (Float, Boolean) -> Unit) : View(c) {
+    /** 0 is straight up. */
+    var angle = 0f
+        set(v) { if (v != field) { field = v; invalidate() } }
+    var turning = false
+        private set
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
+    private var last = 0f
+    private var way = 0f
+    private var ticks = 0f
+
+    private fun bearing(e: MotionEvent) = Math.toDegrees(atan2((e.y - height / 2f).toDouble(), (e.x - width / 2f).toDouble())).toFloat()
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { last = bearing(e); way = 0f; isPressed = true }
+            MotionEvent.ACTION_MOVE -> {
+                val now = bearing(e)
+                val by = (now - last + 540) % 360 - 180 // the short way round
+                last = now
+                way += abs(by)
+                if (way > 6) turning = true
+                if (turning) {
+                    ticks += abs(by)
+                    if (ticks > 15) { ticks = 0f; performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                    turned(by, false)
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                isPressed = false
+                if (turning) { turning = false; turned(0f, true) } else if (e.actionMasked == MotionEvent.ACTION_UP) performClick()
+            }
+        }
+        return true
+    }
+
+    override fun onDraw(c: Canvas) {
+        val x = width / 2f; val y = height / 2f
+        c.save()
+        c.rotate(angle, x, y)
+        paint.strokeWidth = 7 * k
+        paint.color = 0x70ffffff
+        c.drawLine(x + 1.2f * k, y - 46 * k, x + 1.2f * k, y - 25 * k, paint)
+        paint.color = INK
+        c.drawLine(x, y - 47 * k, x, y - 26 * k, paint)
+        c.restore()
     }
 }
 
