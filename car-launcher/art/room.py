@@ -1,8 +1,9 @@
 """Renders the radio's room with Blender (pip install bpy).
 
-python room.py car|tall OUT_DIR [size] [samples] [knobs|front]
+python room.py car|tall OUT_DIR [size] [samples] [knobs|front] [PICTURES]
 
-With "knobs" it renders only their strip again and puts it in the pictures already in OUT_DIR. With "front" it renders
+With "knobs" it renders only their strip again and puts it in the pictures already in OUT_DIR
+(PICTURES.npz, else car.npz or tall.npz). With "front" it renders
 what a phone shows, at a larger size, and writes wide.npz; the wall above comes from the smaller pictures.
 
 One design pixel is 0.01 units, and the radio's front stands where the picture is exactly 1:1, so the app can lay its
@@ -12,6 +13,7 @@ import math, sys, os
 import bpy, numpy as np
 
 mode, out = sys.argv[1], sys.argv[2]
+name_out = sys.argv[6] if len(sys.argv) > 6 else mode
 size = float(sys.argv[3]) if len(sys.argv) > 3 else 1
 samples = int(sys.argv[4]) if len(sys.argv) > 4 else 96
 CAR = mode == "car"
@@ -65,7 +67,7 @@ def textured(m, a, b, scale, stretch=(1, 1, 1), low=.35, high=.65, bump=0., deta
 
 plaster = textured(material("plaster", (.3, .22, .14), .92), (.25, .185, .12), (.40, .305, .205), 5.5, (1, 1, .6), .3, .7, .9, 14)
 wood = textured(material("wood", (.3, .15, .06), .42), (.12, .05, .016), (.50, .26, .105), 5, (.16, 2.5, 5), .36, .64, .3, 12)
-worn = textured(material("worn", (.3, .27, .24), .45, 1), (.36, .32, .28), (.33, .095, .025), 1.5, (1, 1, 1), .5, .66, .22, 12, (.95, .1), (.36, .85))
+case = material("case", (.17, .115, .075), .42, .35, Coat_Weight=.5, Coat_Roughness=.22)  # clean warm metal
 plate = material("plate", (.045, .038, .032), .42, .4)
 chrome = material("chrome", (.82, .78, .72), .16, 1)
 copper = material("copper", (.72, .31, .14), .28, 1)
@@ -140,7 +142,7 @@ add("wall", [(-20, WALL * P, -6), (20, WALL * P, -6), (20, WALL * P, 24), (-20, 
 slab("shelf", (-2000, LOW - 44, 2000, LOW), 1, -40, WALL, wood, 5)
 
 # The radio. Its front is at depth 0.
-slab("body", (-HALF, LOW + 8, HALF, TOP), 46, 0, 235, worn, 15)
+slab("body", (-HALF, LOW + 8, HALF, TOP), 46, 0, 235, case, 15)
 for x in (-HALF + 100, HALF - 100): slab("foot", (x - 34, LOW, x + 34, LOW + 14), 4, 24, 200, hole, 2)
 slab("plate", (-HALF + 20, LOW + 27, HALF - 20, TOP - 19), 30, -3, 20, plate, 3)
 frame("trim", (-HALF + 20, LOW + 27, HALF - 20, TOP - 19), 30, 4.5, -3, chrome)
@@ -150,7 +152,7 @@ slab("speaker", SPEAKER, 12, -4, 10, hole)
 frame("speaker trim", (SPEAKER[0] - 2, SPEAKER[1] - 2, SPEAKER[2] + 2, SPEAKER[3] + 2), 14, 4, -5, copper)
 for x, z in KNOBS:
     at = (x * P, 0, z * P); r = (KNOB - 5) * P
-    lathe("knob", [(r, 0), (r, .26), (r * .96, .31), (r * .80, .33), (0, .33)], at, nickel, "y", 288, 48)
+    lathe("knob", [(r, 0), (r, .12), (r, .22), (r * .992, .255), (r * .97, .285), (r * .935, .307), (r * .89, .32), (r * .80, .325), (0, .325)], at, nickel, "y", 192)
     lathe("cap", [(r * .79, .30), (r * .79, .44), (r * .77, .49), (r * .71, .525), (r * .5, .545), (0, .55)], at, ivory, "y")
 
 # The lamps, standing off the wall on a hook. [u] is a hundredth of their height, as in the drawn lamp.
@@ -226,7 +228,7 @@ front = len(sys.argv) > 5 and sys.argv[5] == "front"
 if strip:
     low_edge, high_edge = (KNOBS[0][1] - KNOB - 6) / H, (KNOBS[0][1] + KNOB + 6) / H
     r.use_border = True; r.border_min_x, r.border_max_x, r.border_min_y, r.border_max_y = 0, 1, low_edge, high_edge
-    old = dict(np.load(os.path.join(out, mode + ".npz")))
+    old = dict(np.load(os.path.join(out, name_out + ".npz")))
 if front:
     from PIL import Image
     r.use_border = True; r.border_min_x, r.border_max_x, r.border_min_y, r.border_max_y = .055, .945, 0, 640 / H
@@ -247,4 +249,4 @@ for name in passes:
     if front:
         hh, ww = shots[name].shape[:2]; top, left = round(hh * (1 - 640 / H)) + 4, round(ww * .055) + 4
         old[name][top:, left:ww - left] = shots[name][top:, left:ww - left]; shots[name] = old[name]
-np.savez_compressed(os.path.join(out, ("wide" if front else mode) + ".npz"), **shots)
+np.savez_compressed(os.path.join(out, ("wide" if front else name_out) + ".npz"), **shots)
