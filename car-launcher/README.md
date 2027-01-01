@@ -14,8 +14,8 @@ Six more Egyptian stations play from the broadcaster's own pages, which run behi
 Open this folder in Android Studio, or with the Android SDK installed:
 
 ```
-gradle testDebugUnitTest   # tests; screenshots go to app/build/shots
-gradle assembleRelease     # needs keystore.properties
+gradle testCarDebugUnitTest testPhoneDebugUnitTest   # tests; screenshots go to app/build/shots
+gradle assembleCarRelease assemblePhoneRelease     # needs keystore.properties
 gradle assembleDebug       # works without a key
 ```
 

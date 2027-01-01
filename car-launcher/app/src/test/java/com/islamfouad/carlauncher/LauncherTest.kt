@@ -392,6 +392,7 @@ class LauncherTest {
     }
 
     @Test fun otherStationsPlayBehindTheLauncher() {
+        prefs.edit().putBoolean("asked_measure", true).commit() // Android's question is another screen
         val a = start()
         fun page() = views(a.window.decorView).filterIsInstance<android.webkit.WebView>().singleOrNull()
         a.tap("الإذاعة")
@@ -402,11 +403,7 @@ class LauncherTest {
         val player = MainActivity::class.java.getDeclaredField("stations").apply { isAccessible = true }.get(a) as Stations
         player.heard("playing"); settle()
         assertNotNull(a.label("ON"))
-        assertNotNull(a.label("اضغط هنا علشان المؤشر يتحرك مع الصوت"))
-        a.shot("radio_ask")
-        shadowOf(context).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
-        a.tap("الرئيسية"); a.tap("الإذاعة")
-        assertEquals(null, a.label("اضغط هنا علشان المؤشر يتحرك مع الصوت"))
+        assertEquals(true, calmColumns(2f).maxOrNull()!! > .2f) // they move by themselves, allowed to measure or not
         views(a.content()).filterIsInstance<Equalizer>().single().let { e ->
             val voice = FloatArray(BANDS) { i -> (.5 + .3 * Math.sin(i * .3) - .006 * i + .1 * Math.sin(i * 2.3)).toFloat() }
             repeat(30) { e.move(voice) }
@@ -444,6 +441,12 @@ class LauncherTest {
         assertEquals(RadioState.FAILED, Stations.state)
         assertEquals(null, page())
         assertEquals(false, isOfficial(android.net.Uri.parse("https://maspero.eg.example.com/")))
+    }
+
+    @Test fun theFlameTremblesSoftly() {
+        val f = (0..2400).map { flame(it / 20f) } // two minutes
+        assertEquals(true, f.minOrNull()!! >= .45f && f.maxOrNull()!! - f.minOrNull()!! > .25f)
+        assertEquals(true, f.zipWithNext { a, b -> Math.abs(a - b) }.maxOrNull()!! < .1f) // never a flash
     }
 
     @Test fun columnsFollowTheSound() {

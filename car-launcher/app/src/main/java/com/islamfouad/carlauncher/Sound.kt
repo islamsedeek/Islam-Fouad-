@@ -144,6 +144,12 @@ class OutputLevel {
     }
 }
 
+/** A calm made-up movement at [s] seconds, for stations whose sound may not be measured. */
+fun calmColumns(s: Float) = FloatArray(BANDS) { i ->
+    val word = .55f + .45f * sin(3.1f * s) * sin(1.7f * s + 1) // louder and softer, as in speech
+    ((.42f + .22f * sin(2.2f * s + i * .55f) + .16f * sin(5.3f * s + i * 1.3f) - .004f * i) * word).coerceIn(.03f, 1f)
+}
+
 /** Columns that rise and sink softly, each in its place. [read] gives their heights now, or null while nothing plays. */
 class Equalizer(c: Context, private val k: Float, private val color: Int, private val read: () -> FloatArray?, private val heard: (Float) -> Unit) : View(c) {
     private val shown = FloatArray(BANDS)
@@ -186,7 +192,7 @@ class Equalizer(c: Context, private val k: Float, private val color: Int, privat
     }
 }
 
-/** The red light. It is lit while a station plays and glows with the sound. */
+/** The red light. It is lit while a station plays, and glows with the sound. */
 class Lamp(c: Context, private val lit: Boolean) : View(c) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     var level = 0f
@@ -195,9 +201,9 @@ class Lamp(c: Context, private val lit: Boolean) : View(c) {
     override fun onDraw(c: Canvas) {
         val x = width / 2f; val y = height / 2f; val r = minOf(x, y)
         if (lit) for (ring in 3 downTo 1) {
-            paint.color = 0xffff2a1f.toInt()
-            paint.alpha = (22 + 60 * level).toInt()
-            c.drawCircle(x, y, r * (.5f + (.06f + .11f * level) * ring), paint)
+            paint.color = 0xffff4a1a.toInt()
+            paint.alpha = (30 + 55 * level).toInt()
+            c.drawCircle(x, y, r * (.5f + (.07f + .09f * level) * ring), paint)
         }
         paint.color = if (lit) 0xffff2a1f.toInt() else 0xff4a1712.toInt()
         c.drawCircle(x, y, r * .5f, paint)

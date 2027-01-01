@@ -77,6 +77,8 @@ class MainActivity : Activity() {
 
     private lateinit var root: FrameLayout
     private lateinit var stations: Stations
+    private var tall = false // a phone held upright
+    private val phone by lazy { resources.getBoolean(R.bool.phone) }
     private lateinit var p: Palette
     private var k = 1f // screen pixels per design pixel; the design is 1280 wide
     private var apps: List<App> = emptyList()
@@ -185,7 +187,8 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (page == WALLS) open(LOOK)
-        else if (page != HOME) open(HOME) // a home screen has nowhere further back to go
+        else if (page != HOME) open(HOME)
+        else if (phone) moveTaskToBack(true) // closing would stop the radio. A home screen has nowhere further back to go.
     }
 
     private fun reloadApps() {
@@ -278,8 +281,9 @@ class MainActivity : Activity() {
 
     private fun build() {
         if (root.width == 0 || root.height == 0) return
-        k = minOf(root.width / 1280f, root.height / 640f)
-        wallpaper = picture(look.wall(if (page != WALLS) page else if (wallTab == ALL_TABS) LOOK else wallTab))
+        tall = root.height > root.width
+        k = if (tall) root.width / 640f else minOf(root.width / 1280f, root.height / 640f)
+        wallpaper = if (page == RADIO) null else picture(look.wall(if (page != WALLS) page else if (wallTab == ALL_TABS) LOOK else wallTab))
         p = look.palette(hour()).let { if (wallpaper == null) it else onPhoto(it) }
         window.statusBarColor = p.bg
         window.navigationBarColor = p.bg
@@ -297,31 +301,58 @@ class MainActivity : Activity() {
                 foreground = ColorDrawable(p.bg and 0xffffff or ((if (look.shape == PLAIN) 0xa0 else 0x48) shl 24)) // keeps text readable
             }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         }
+        val scene = if (page == RADIO) Scene(root.width, root.height, k, tall) else null
+        scene?.let(::addRoom)
         val page = column().apply { setPadding(px(24), px(16), px(24), px(20)) }
         page.addView(tabs(), size(MATCH_PARENT, px(60)))
         page.space(16)
-        page.addView(when (this.page) { PRAY -> prayerPage(); RADIO -> radioPage(); APPS -> appsPage(); LOOK -> lookPage(); WALLS -> wallsPage(); else -> homePage() },
+        if (tall && picking != null) {
+            page.addView(text(pickNote()!!, 26, R.font.cairo_bold), size(MATCH_PARENT, -2))
+            page.space(12)
+        }
+        page.addView(when (this.page) { PRAY -> prayerPage(); RADIO -> View(this); APPS -> appsPage(); LOOK -> lookPage(); WALLS -> wallsPage(); else -> if (tall) tallHome() else homePage() },
             size(MATCH_PARENT, 0, 1f))
         root.addView(page, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        scene?.let { root.addView(radioPage(), at(it.radio)) }
         showTime()
         showLeft()
         showMedia()
     }
 
+    private fun at(r: android.graphics.RectF) = FrameLayout.LayoutParams(r.width().toInt(), r.height().toInt(), Gravity.TOP or Gravity.LEFT)
+        .apply { leftMargin = r.left.toInt(); topMargin = r.top.toInt() }
+
+    /** The wall behind the radio. A tap on either lamp lights both or puts them out. */
+    private fun addRoom(scene: Scene) {
+        val lit = prefs.getBoolean("lamps", true)
+        val full = { FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT) }
+        root.addView(Wall(this, k, scene), full())
+        scene.lamps.forEach { place ->
+            root.addView(OilLamp(this).apply {
+                contentDescription = if (lit) "اطفي اللمبة" else "ولّع اللمبة"
+                tap { prefs.edit().putBoolean("lamps", !lit).apply(); build() }
+            }, at(place))
+        }
+        if (lit) root.addView(LampLight(this, k, scene.lamps), full())
+    }
+
+    private fun pickNote() = picking?.let { "اختار تطبيق لزر ${it.label ?: "الاختصار"}" }
+
     private fun tabs() = row().apply {
         TABS.forEachIndexed { i, name ->
             val on = (if (page == WALLS) LOOK else page) == i && picking == null
-            addView(text(name, 25, R.font.cairo_bold, if (on) p.on else p.text).apply {
+            addView(text(name, if (tall) 21 else 25, R.font.cairo_bold, if (on) p.on else p.text).apply {
                 isDuplicateParentStateEnabled = false
                 gravity = Gravity.CENTER
                 textAlignment = View.TEXT_ALIGNMENT_GRAVITY
-                setPadding(px(34), 0, px(34), 0)
+                if (!tall) setPadding(px(34), 0, px(34), 0)
                 background = Card(if (on) p.accent else p.panel, p.accent, 999f)
                 tap { open(i) }
-            }, size(-2, MATCH_PARENT))
-            space(10)
+            }, if (tall) size(0, MATCH_PARENT, 1f) else size(-2, MATCH_PARENT))
+            if (!tall || i < TABS.size - 1) space(if (tall) 6 else 10)
         }
-        val note = picking?.let { "اختار تطبيق لزر ${it.label ?: "الاختصار"}" }
+        if (tall) return@apply // a phone shows the time by itself
+        val note = pickNote()
         if (note != null) addView(text(note, 26, R.font.cairo_bold), size(0, -2, 1f).apply { marginStart = px(14) })
         else addView(View(context), size(0, 1, 1f))
         if (page != HOME && page != PRAY) { // the clock stays visible on every page
@@ -333,6 +364,28 @@ class MainActivity : Activity() {
 
     // ---- Home ----
 
+    private fun homeTiles() = SLOTS.map(::slotTile).toMutableList().apply { add(6, stationTile()) }
+
+    private fun tallHome() = ScrollView(this).apply {
+        isVerticalScrollBarEnabled = false
+        isFillViewport = true
+        addView(column().apply {
+            addView(clockCard().apply { minimumHeight = px(220) }, size(MATCH_PARENT, 0, 1f))
+            space(12)
+            addView(musicCard().apply { minimumHeight = px(210) }, size(MATCH_PARENT, 0, 1f))
+            space(12)
+            addView(prayerStrip(), size(MATCH_PARENT, px(158)))
+            homeTiles().chunked(2).forEach { two ->
+                space(10)
+                addView(row().apply {
+                    addView(two[0], size(0, MATCH_PARENT, 1f))
+                    space(10)
+                    addView(two[1], size(0, MATCH_PARENT, 1f))
+                }, size(MATCH_PARENT, px(80)))
+            }
+        })
+    }
+
     private fun homePage() = column().apply {
         addView(row().apply {
             addView(clockCard(), size(0, MATCH_PARENT, 5f))
@@ -341,8 +394,7 @@ class MainActivity : Activity() {
         }, size(MATCH_PARENT, 0, 1f))
         space(14)
         addView(prayerStrip(), size(MATCH_PARENT, px(74)))
-        val tiles = SLOTS.map(::slotTile).toMutableList().apply { add(6, stationTile()) }
-        tiles.chunked(5).forEach { line ->
+        homeTiles().chunked(5).forEach { line ->
             space(14)
             addView(row().apply {
                 line.forEachIndexed { i, tile ->
@@ -382,7 +434,7 @@ class MainActivity : Activity() {
         space(20)
         addView(column().apply {
             gravity = Gravity.CENTER_VERTICAL
-            song = text("", 28, R.font.cairo_extrabold)
+            song = text("", 28, R.font.cairo_extrabold).apply { if (tall) maxLines = 2 }
             artist = text("", 21, color = p.muted).apply { maxLines = 2 }
             addView(song, size(MATCH_PARENT, -2))
             space(4)
@@ -449,21 +501,33 @@ class MainActivity : Activity() {
         setOnLongClickListener { open(RADIO); true }
     }
 
-    private fun prayerStrip() = row().apply {
+    /** One line in the car, two on an upright phone. */
+    private fun inLines(cells: List<View>, gap: Int) = column().apply {
+        cells.chunked(if (tall) 3 else cells.size).forEachIndexed { n, line ->
+            if (n > 0) space(gap)
+            addView(row().apply {
+                line.forEachIndexed { i, cell ->
+                    if (i > 0) space(gap)
+                    addView(cell, size(0, MATCH_PARENT, 1f))
+                }
+            }, size(MATCH_PARENT, 0, 1f))
+        }
+    }
+
+    private fun prayerStrip(): View {
         val next = prayer.next(Calendar.getInstance())
         nextShown = next.index
-        prayer.times(Calendar.getInstance()).forEachIndexed { i, m ->
+        return inLines(prayer.times(Calendar.getInstance()).mapIndexed { i, m ->
             val on = i == next.index
-            if (i > 0) space(10)
-            addView(row().apply {
+            row().apply {
                 gravity = Gravity.CENTER
                 background = Card(if (on) p.accent else glass(p.panel), p.accent, if (look.shape == PLAIN) 0f else radius())
                 addView(text(PRAYERS[i], 21, R.font.cairo_bold, if (on) p.on else p.muted), wrap())
                 space(10)
                 addView(text(clockText(if (on) next.minutes else m), 25, R.font.cairo_extrabold, if (on) p.on else p.text), wrap())
                 tap { open(PRAY) }
-            }, size(0, MATCH_PARENT, 1f))
-        }
+            }
+        }, 10)
     }
 
     private fun toggleRadio() {
@@ -509,20 +573,17 @@ class MainActivity : Activity() {
             addView(countdown, wrap())
         }, size(-2, px(60)).apply { gravity = Gravity.CENTER_HORIZONTAL })
         space(18)
-        addView(row().apply {
-            val second = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
-            prayer.times(now).forEachIndexed { i, m ->
+        val second = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
+        addView(inLines(prayer.times(now).mapIndexed { i, m ->
                 val on = i == next.index
-                if (i > 0) space(12)
-                addView(column().apply {
+                column().apply {
                     gravity = Gravity.CENTER
                     background = Card(if (on) gold else panel, if (on) gold else panel, 15 * k)
                     if (!on && m <= second) alpha = if (wallpaper == null) .5f else .75f
                     addView(text(PRAYERS[i], 25, R.font.cairo_bold, if (on) dark else if (i == SUNRISE) muted else light), wrap())
                     addView(text(clockText(if (on) next.minutes else m), 38, R.font.cairo_extrabold, if (on) dark else if (i == SUNRISE) muted else light), wrap())
-                }, size(0, MATCH_PARENT, 1f))
-            }
-        }, size(MATCH_PARENT, px(132)))
+                }
+        }, 12), size(MATCH_PARENT, px(if (tall) 276 else 132)))
         space(16)
         addView(row().apply {
             fun button(s: String, action: () -> Unit) = addView(text(s, 21, R.font.cairo_bold, light).apply {
@@ -530,9 +591,9 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER
                 textAlignment = View.TEXT_ALIGNMENT_GRAVITY
                 background = Card(panel, gold, 12 * k)
-                setPadding(px(26), 0, px(26), 0)
+                setPadding(px(if (tall) 8 else 26), 0, px(if (tall) 8 else 26), 0)
                 tap(action)
-            }, size(-2, px(56)))
+            }, if (tall) size(0, px(64), 1f) else size(-2, px(56)))
             button("المدينة: ${prayer.place.name}" + if (prayer.gps) " (GPS)" else "") { askCity() }
             space(12)
             button("تعديل المواقيت") { askShifts() }
@@ -554,7 +615,7 @@ class MainActivity : Activity() {
         checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
     override fun onRequestPermissionsResult(request: Int, permissions: Array<out String>, results: IntArray) {
-        if (request == ASK_MEASURE) return if (mayMeasure()) build() else say("المؤشر هيفضل ثابت في الإذاعات دي")
+        if (request == ASK_MEASURE) return build()
         if (request != ASK_LOCATION) return
         if (hasLocation()) startGps() else say("من غير إذن الموقع، اختار المدينة من القايمة")
     }
@@ -618,7 +679,7 @@ class MainActivity : Activity() {
 
     private fun tune(i: Int) {
         prefs.edit().putInt("tuned", i).apply()
-        if (i > 0) stations.play(STATIONS[i - 1]) else if (!RadioService.on) toggleRadio()
+        if (i > 0) { stations.play(STATIONS[i - 1]); askMeasure() } else if (!RadioService.on) toggleRadio()
         build()
     }
 
@@ -643,15 +704,17 @@ class MainActivity : Activity() {
     private fun mayMeasure() = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     private fun soundNow(): FloatArray? = when {
-        Stations.state == RadioState.PLAYING -> if (mayMeasure() && !output.broken) output.read() else null
+        Stations.state == RadioState.PLAYING -> if (mayMeasure() && !output.broken) output.read() else calmColumns(android.os.SystemClock.uptimeMillis() % 1_000_000 / 1000f)
         RadioService.state == RadioState.PLAYING -> RadioService.columns()
         else -> null
     }
 
-    private fun askMeasure() = AlertDialog.Builder(this).setTitle("مؤشر يتحرك مع الصوت")
-        .setMessage("أندرويد هيطلب إذن اسمه «تسجيل الصوت»، لأن مفيش إذن أصغر منه لقياس علو الصوت.\n\nاللانشر بيقيس علو الصوت اللي طالع من الشاشة بس. مش بيسجّل ولا بيبعت أي حاجة.")
-        .setPositiveButton("تمام") { _, _ -> requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), ASK_MEASURE) }
-        .setNegativeButton("لأ", null).show()
+    /** Android's own question, once. Without a yes the columns still move, but not with the sound. */
+    private fun askMeasure() {
+        if (mayMeasure() || prefs.getBoolean("asked_measure", false)) return
+        prefs.edit().putBoolean("asked_measure", true).apply()
+        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), ASK_MEASURE)
+    }
 
     private fun radioPage() = FrameLayout(this).apply {
         val playing = RadioState.PLAYING in listOf(RadioService.state, Stations.state)
@@ -659,14 +722,17 @@ class MainActivity : Activity() {
         fun full() = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
         addView(RadioBody(context, k), full())
         val lamp = Lamp(context, playing)
+        // Long names get more of the scale. On a phone they are on keys, so the marks are even.
+        val widths = if (tall) channels.map { 1f } else text("", 20, R.font.cairo_extrabold).paint.let { pen -> channels.map { pen.measureText(it) + 14 * k } }
+        val marks = widths.indices.map { i -> (widths.take(i).sum() + widths[i] / 2) / widths.sum() }
 
         val glass = FrameLayout(context).apply {
-            addView(Dial(context, k, channels.size, now, radioOn, resources.getFont(R.font.cairo_bold)), full())
+            addView(Dial(context, k, marks, now, radioOn, resources.getFont(R.font.cairo_bold)), full())
             addView(column().apply {
                 addView(row().apply {
-                    setPadding(px(34), px(4), px(24), 0)
+                    setPadding(px(34), 0, px(24), 0)
                     addView(column().apply {
-                        addView(text(if (now == 0) STATION else channels[now], 40, R.font.cairo_extrabold, INK), size(MATCH_PARENT, -2))
+                        addView(text(if (now == 0) STATION else channels[now], 35, R.font.cairo_extrabold, INK), size(MATCH_PARENT, -2))
                         addView(text(when {
                             Stations.state == RadioState.CONNECTING -> "جاري التشغيل…"
                             RadioService.state == RadioState.CONNECTING && RadioService.problem != null -> "بحاول تاني: ${RadioService.problem}"
@@ -676,15 +742,16 @@ class MainActivity : Activity() {
                             now == 0 && RadioService.state == RadioState.FAILED -> "الإذاعة مش شغّالة: ${RadioService.problem}"
                             now == 0 && autoRadio.enabled -> "هتشتغل لوحدها من المشوار الجاي أول ما النت يوصل"
                             else -> "محتاجة إنترنت في العربية"
-                        }, 20, R.font.cairo_bold, INK), size(MATCH_PARENT, -2))
+                        }, 19, R.font.cairo_bold, INK).apply { if (tall) maxLines = 2 }, size(MATCH_PARENT, -2))
                     }, size(0, -2, 1f))
                     addView(text(if (playing) "ON" else "OFF", 27, R.font.cairo_extrabold, if (playing) 0xffb01c08.toInt() else 0xa02c180d.toInt()), wrap())
-                    addView(lamp, size(px(84), px(84)))
+                    addView(lamp, size(px(76), px(76)))
                 }, size(MATCH_PARENT, 0, 1f))
-                addView(row().apply {
+                if (tall) addView(View(context), size(1, px(138))) // the names are on keys below
+                else addView(row().apply {
                     layoutDirection = View.LAYOUT_DIRECTION_LTR // like the scale of a real radio
                     channels.forEachIndexed { i, name ->
-                        addView(text(name, 21, R.font.cairo_extrabold, INK).apply {
+                        addView(text(name, 20, R.font.cairo_extrabold, INK).apply {
                             isDuplicateParentStateEnabled = false
                             setTextColor(states(if (i == now) 0xffa81f06.toInt() else INK, INK))
                             gravity = Gravity.CENTER_HORIZONTAL
@@ -692,9 +759,9 @@ class MainActivity : Activity() {
                             setPadding(0, px(6), 0, 0)
                             background = Card(Color.TRANSPARENT, 0x80fff3c4.toInt(), 14 * k)
                             tap { tune(i) }
-                        }, size(0, MATCH_PARENT, 1f))
+                        }, size(0, MATCH_PARENT, widths[i]))
                     }
-                }, size(MATCH_PARENT, px(174)))
+                }, size(MATCH_PARENT, px(168)))
             }, full())
         }
 
@@ -705,13 +772,6 @@ class MainActivity : Activity() {
                 .apply { cornerRadius = 14 * k; setStroke(px(3), 0xff2a1c12.toInt()) }
             addView(Grille(context, k), full())
             addView(Equalizer(context, k, 0xffa83208.toInt(), ::soundNow) { lamp.level = it }, full().apply { setMargins(px(12), px(6), px(12), px(4)) })
-            if (Stations.state == RadioState.PLAYING && !mayMeasure()) {
-                addView(text("اضغط هنا علشان المؤشر يتحرك مع الصوت", 20, R.font.cairo_bold, Color.WHITE).apply {
-                    setPadding(px(22), px(6), px(22), px(6))
-                    background = Card(0xe6120c08.toInt(), 0xe6120c08.toInt(), 999f)
-                }, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
-                tap { askMeasure() }
-            }
         }
 
         fun LinearLayout.push(s: String, weight: Float, down: Boolean = false, size: Int = 19, action: () -> Unit) =
@@ -730,21 +790,46 @@ class MainActivity : Activity() {
             tap { step(turn) }
         }
 
+        if (tall) return@apply addView(column().apply {
+            setPadding(px(36), px(36), px(36), px(36))
+            addView(glass, size(MATCH_PARENT, 0, 1f))
+            (listOf(listOf(0)) + (1 until channels.size).chunked(2)).forEach { line ->
+                space(10)
+                addView(row().apply {
+                    line.forEachIndexed { n, i ->
+                        if (n > 0) space(10)
+                        push(channels[i], 1f, i == now, 23) { tune(i) }
+                    }
+                }, size(MATCH_PARENT, px(64)))
+            }
+            space(14)
+            addView(speaker, size(MATCH_PARENT, px(130)))
+            space(14)
+            addView(row().apply {
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
+                addView(knob(-1, "المحطة السابقة"), size(px(150), px(150)))
+                space(16)
+                addView(row().apply { push(if (radioOn) "وقّف" else "شغّل", 1f, radioOn, 32) { power() } }, size(0, px(92), 1f))
+                space(16)
+                addView(knob(1, "المحطة التالية"), size(px(150), px(150)))
+            }, size(MATCH_PARENT, -2))
+        }, full())
+
         addView(column().apply {
-            setPadding(px(38), px(36), px(38), px(32))
+            setPadding(px(34), px(32), px(34), px(30))
             addView(glass, size(MATCH_PARENT, 0, 1f))
             space(14)
             addView(row().apply {
                 layoutDirection = View.LAYOUT_DIRECTION_LTR
-                addView(knob(-1, "المحطة السابقة"), size(px(176), px(176)))
+                addView(knob(-1, "المحطة السابقة"), size(px(152), px(152)))
                 space(20)
                 addView(column().apply {
                     addView(speaker, size(MATCH_PARENT, 0, 1f))
                     space(12)
                     addView(row().apply {
                         layoutDirection = View.LAYOUT_DIRECTION_RTL
-                        if (now == 0) {
-                            push(if (autoRadio.enabled) "تشتغل لوحدها مع العربية ✓" else "تشغيل تلقائي مع العربية", 1.25f, autoRadio.enabled) {
+                        if (now == 0 && !phone) {
+                            push(if (autoRadio.enabled) "تلقائي مع العربية ✓" else "تشغيل تلقائي مع العربية", 1.3f, autoRadio.enabled) {
                                 autoRadio.enabled = !autoRadio.enabled
                                 build()
                             }
@@ -755,11 +840,11 @@ class MainActivity : Activity() {
                             space(8)
                             push("تغيير رابط البث", 1f) { askStation() }
                         } else addView(View(context), size(0, 1, .7f))
-                    }, size(MATCH_PARENT, px(70)))
+                    }, size(MATCH_PARENT, px(64)))
                 }, size(0, MATCH_PARENT, 1f))
                 space(20)
-                addView(knob(1, "المحطة التالية"), size(px(176), px(176)))
-            }, size(MATCH_PARENT, px(190)))
+                addView(knob(1, "المحطة التالية"), size(px(152), px(152)))
+            }, size(MATCH_PARENT, px(156)))
         }, full())
     }
 
@@ -784,7 +869,7 @@ class MainActivity : Activity() {
     // ---- Apps ----
 
     private fun appsPage() = GridView(this).apply {
-        numColumns = 6
+        numColumns = if (tall) 4 else 6
         horizontalSpacing = px(12)
         verticalSpacing = px(12)
         selector = ColorDrawable(Color.TRANSPARENT)
@@ -829,7 +914,12 @@ class MainActivity : Activity() {
 
     private fun lookPage() = row().apply {
         gravity = Gravity.TOP
-        fun part(weight: Float, fill: LinearLayout.() -> Unit) = addView(ScrollView(context).apply {
+        val all = column()
+        if (tall) addView(ScrollView(context).apply {
+            isVerticalScrollBarEnabled = false
+            addView(all)
+        }, size(MATCH_PARENT, MATCH_PARENT))
+        fun part(weight: Float, fill: LinearLayout.() -> Unit) = if (tall) all.fill() else addView(ScrollView(context).apply {
             isVerticalScrollBarEnabled = false
             addView(column().apply(fill))
         }, size(0, MATCH_PARENT, weight))
@@ -852,7 +942,7 @@ class MainActivity : Activity() {
             head("الخلفية")
             option("صور التبويبات", false) { wallTab = ALL_TABS; wallScroll = 0; open(WALLS) }
             head("الجهاز")
-            option("الشاشة الرئيسية الافتراضية", false) { go(Intent(Settings.ACTION_HOME_SETTINGS)) }
+            if (!phone) option("الشاشة الرئيسية الافتراضية", false) { go(Intent(Settings.ACTION_HOME_SETTINGS)) }
             option("إظهار اسم المقطع", media.allowed) { askMediaAccess() }
             option("إعدادات أندرويد", false) { go(Intent(Settings.ACTION_SETTINGS)) }
         }
@@ -873,19 +963,16 @@ class MainActivity : Activity() {
     }
 
     private fun wallsPage() = column().apply {
-        addView(row().apply {
-            (listOf(ALL_TABS to "كل التبويبات") + TABS.mapIndexed { i, n -> i to n }).forEach { (tab, name) ->
+        addView(inLines((listOf(ALL_TABS to "كل التبويبات") + TABS.mapIndexed { i, n -> i to n }.filter { it.first != RADIO }).map { (tab, name) ->
                 val on = tab == wallTab
-                addView(text(name, 21, R.font.cairo_bold, if (on) p.on else p.text).apply {
+                text(name, 21, R.font.cairo_bold, if (on) p.on else p.text).apply {
                     isDuplicateParentStateEnabled = false
                     gravity = Gravity.CENTER
                     textAlignment = View.TEXT_ALIGNMENT_GRAVITY
                     background = Card(if (on) p.accent else glass(p.panel), p.accent, 12 * k)
                     tap { wallTab = tab; build() }
-                }, size(0, MATCH_PARENT, 1f))
-                space(8)
-            }
-        }, size(MATCH_PARENT, px(54)))
+                }
+        }, 8), size(MATCH_PARENT, px(if (tall) 116 else 54)))
         space(12)
         val tiles = WALLPAPERS.map { w -> wallTile(w.name, w.id, w.image) { setWall(w.id) } } + listOf(
             wallTile("صورة من عندي", OWN_PHOTO, null) { pickWallpaper() },
@@ -894,12 +981,13 @@ class MainActivity : Activity() {
         addView(ScrollView(context).apply {
             isVerticalScrollBarEnabled = false
             addView(column().apply {
-                tiles.chunked(3).forEach { three ->
+                tiles.chunked(if (tall) 2 else 3).forEach { three ->
                     addView(row().apply {
                         three.forEachIndexed { i, tile ->
                             if (i > 0) space(14)
                             addView(tile, size(0, MATCH_PARENT, 1f))
                         }
+                        if (tall && three.size == 1) addView(View(context), size(0, 1, 1f))
                     }, size(MATCH_PARENT, px(if (three[0].childCount > 1) 236 else 80)).apply { bottomMargin = px(14) })
                 }
             })

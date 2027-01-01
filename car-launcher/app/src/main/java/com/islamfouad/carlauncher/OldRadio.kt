@@ -77,8 +77,8 @@ class RadioBody(c: Context, private val k: Float) : View(c) {
     }
 }
 
-/** The glass with its scale. It lights up while the radio is on, and the needle stands at station [at] of [count]. */
-class Dial(c: Context, private val k: Float, private val count: Int, private val at: Int, private val lit: Boolean, face: Typeface) : View(c) {
+/** The glass with its scale. It lights up while the radio is on, and the needle stands at [at] of the [marks], which are parts of the width. */
+class Dial(c: Context, private val k: Float, private val marks: List<Float>, private val at: Int, private val lit: Boolean, face: Typeface) : View(c) {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG)
     private val digits = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = face; textAlign = Paint.Align.CENTER }
@@ -97,29 +97,27 @@ class Dial(c: Context, private val k: Float, private val count: Int, private val
     override fun onDraw(c: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
         c.drawPath(round, fill)
-        val cell = w / count
+        val side = 18 * k
         val top = h - 134 * k // the names are above this line
         line.style = Paint.Style.FILL
         fun rail(from: Float, tall: Float) {
-            for (i in 1 until count * 10) {
-                val x = i * cell / 10
-                val big = i % 10 == 5
-                line.color = if (big) INK else 0xa02c180d.toInt()
-                val half = (if (big) 1.6f else .8f) * k
-                c.drawRect(x - half, from + (if (big) 0f else tall * .4f), x + half, from + tall, line)
-            }
+            line.color = 0xa02c180d.toInt()
+            for (i in 0..70) (side + i * (w - 2 * side) / 70).let { c.drawRect(it - .8f * k, from + tall * .4f, it + .8f * k, from + tall, line) }
+            line.color = INK
+            for (m in marks) c.drawRect(m * w - 1.8f * k, from, m * w + 1.8f * k, from + tall, line)
         }
         rail(top + 14 * k, 26 * k)
         line.color = 0xc0b3441a.toInt()
-        c.drawRect(cell * .3f, top + 43 * k, w - cell * .3f, top + 46 * k, line)
+        c.drawRect(side, top + 43 * k, w - side, top + 46 * k, line)
         digits.color = 0xc02c180d.toInt()
         digits.textSize = 20 * k
-        for (i in 0 until count * 2) // old medium-wave numbers, only for the look
-            c.drawText("${530 + i * 80}", (i + .5f) * cell / 2, top + 71 * k, digits)
+        val numbers = if (w < 800 * k) 7 else 14
+        for (i in 0 until numbers) // old medium-wave numbers, only for the look
+            c.drawText("${530 + i * 1120 / numbers}", (i + .5f) * w / numbers, top + 71 * k, digits)
         rail(top + 80 * k, 16 * k)
 
         // The needle: an orange grip, a long thin pointer and a metal slide at the bottom.
-        val x = (at + .5f) * cell
+        val x = marks[at] * w
         line.color = 0x45000000
         c.drawRect(x + 2 * k, top + 8 * k, x + 7 * k, h - 24 * k, line)
         line.color = NEEDLE
