@@ -699,9 +699,12 @@ class MainActivity : Activity() {
         }
 
         val speaker = FrameLayout(context).apply {
-            background = Card(0xff120c08.toInt(), 0xff120c08.toInt(), 14 * k)
-            addView(Equalizer(context, k, 0xffffb84d.toInt(), ::soundNow) { lamp.level = it }, full().apply { setMargins(px(12), px(6), px(12), px(4)) })
+            // Ivory like the knobs: softer than white at night, and darker while the radio is off.
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                if (radioOn) intArrayOf(0xfffdf6e6.toInt(), 0xffe9d9ba.toInt()) else intArrayOf(0xffb9ab92.toInt(), 0xff978870.toInt()))
+                .apply { cornerRadius = 14 * k; setStroke(px(3), 0xff2a1c12.toInt()) }
             addView(Grille(context, k), full())
+            addView(Equalizer(context, k, 0xffa83208.toInt(), ::soundNow) { lamp.level = it }, full().apply { setMargins(px(12), px(6), px(12), px(4)) })
             if (Stations.state == RadioState.PLAYING && !mayMeasure()) {
                 addView(text("اضغط هنا علشان المؤشر يتحرك مع الصوت", 20, R.font.cairo_bold, Color.WHITE).apply {
                     setPadding(px(22), px(6), px(22), px(6))

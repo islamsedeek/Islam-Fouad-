@@ -25,7 +25,6 @@ import kotlin.math.sin
 const val INK = 0xff2c180d.toInt()
 const val NEEDLE = 0xffd93a10.toInt()
 private const val IVORY = 0xfff4ead6.toInt()
-private const val COPPER = 0xffb8693c.toInt()
 
 private fun down(h: Float, vararg colors: Int) = LinearGradient(0f, 0f, 0f, h, colors, null, Shader.TileMode.CLAMP)
 
@@ -189,17 +188,15 @@ class Knob(c: Context, private val k: Float, private val turn: Int) : View(c) {
     }
 }
 
-/** Copper slats in front of the equalizer's light. */
+/** Faint copper slats behind the equalizer. */
 class Grille(c: Context, private val k: Float) : View(c) {
     private val paint = Paint()
 
     override fun onDraw(c: Canvas) {
         var y = 15 * k
         while (y < height - 6 * k) {
-            paint.color = COPPER
-            c.drawRect(0f, y, width.toFloat(), y + 3 * k, paint)
-            paint.color = 0x70000000
-            c.drawRect(0f, y + 3 * k, width.toFloat(), y + 5 * k, paint)
+            paint.color = 0x66b8693c
+            c.drawRect(3 * k, y, width - 3 * k, y + 2.5f * k, paint)
             y += 17 * k
         }
     }

@@ -173,7 +173,7 @@ class Equalizer(c: Context, private val k: Float, private val color: Int, privat
     }
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
-        paint.shader = LinearGradient(0f, h * .32f, 0f, h * 1.15f, color, color and 0x33ffffff, Shader.TileMode.CLAMP)
+        paint.shader = LinearGradient(0f, h * .32f, 0f, h * 1.15f, color, color and 0xffffff or (0xb0 shl 24), Shader.TileMode.CLAMP)
     }
 
     override fun onDraw(c: Canvas) {
