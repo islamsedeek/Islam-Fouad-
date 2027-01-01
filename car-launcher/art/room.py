@@ -1,8 +1,9 @@
 """Renders the radio's room with Blender (pip install bpy).
 
-python room.py car|tall OUT_DIR [size] [samples] [knobs]
+python room.py car|tall OUT_DIR [size] [samples] [knobs|front]
 
-With "knobs" it renders only their strip again and puts it in the pictures already in OUT_DIR.
+With "knobs" it renders only their strip again and puts it in the pictures already in OUT_DIR. With "front" it renders
+what a phone shows, at a larger size, and writes wide.npz; the wall above comes from the smaller pictures.
 
 One design pixel is 0.01 units, and the radio's front stands where the picture is exactly 1:1, so the app can lay its
 dial, columns and keys on it. Each lamp is rendered alone; the app mixes the pictures to make the light move.
@@ -221,10 +222,16 @@ for side, x, y, z, u in flames:
     q = world_to_camera_view(scene, eye, Vector((x, y, z + 32 * u))); print("wick", round(q.x * W - W / 2, 1), round(q.y * H, 1))
 
 strip = len(sys.argv) > 5 and sys.argv[5] == "knobs"
+front = len(sys.argv) > 5 and sys.argv[5] == "front"
 if strip:
     low_edge, high_edge = (KNOBS[0][1] - KNOB - 6) / H, (KNOBS[0][1] + KNOB + 6) / H
     r.use_border = True; r.border_min_x, r.border_max_x, r.border_min_y, r.border_max_y = 0, 1, low_edge, high_edge
     old = dict(np.load(os.path.join(out, mode + ".npz")))
+if front:
+    from PIL import Image
+    r.use_border = True; r.border_min_x, r.border_max_x, r.border_min_y, r.border_max_y = .055, .945, 0, 640 / H
+    def larger(x): return np.stack([np.asarray(Image.fromarray(x[..., i]).resize((r.resolution_x, r.resolution_y), Image.BICUBIC)) for i in range(3)], -1)
+    old = {k: larger(v.astype(np.float32)) for k, v in np.load(os.path.join(out, mode + ".npz")).items()}
 shots = {}
 for name in passes:
     for other, lights in passes.items():
@@ -237,4 +244,7 @@ for name in passes:
     if strip:
         rows = len(shots[name]); top, bottom = round(rows * (1 - high_edge)) + 3, round(rows * (1 - low_edge)) - 3
         old[name][top:bottom] = shots[name][top:bottom]; shots[name] = old[name]
-np.savez_compressed(os.path.join(out, mode + ".npz"), **shots)
+    if front:
+        hh, ww = shots[name].shape[:2]; top, left = round(hh * (1 - 640 / H)) + 4, round(ww * .055) + 4
+        old[name][top:, left:ww - left] = shots[name][top:, left:ww - left]; shots[name] = old[name]
+np.savez_compressed(os.path.join(out, ("wide" if front else mode) + ".npz"), **shots)

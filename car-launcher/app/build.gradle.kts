@@ -17,8 +17,8 @@ android {
         applicationId = "com.islamfouad.carlauncher"
         minSdk = 26
         targetSdk = 29 // the head unit really runs Android 10
-        versionCode = 26
-        versionName = "1.25"
+        versionCode = 27
+        versionName = "1.26"
     }
     flavorDimensions += "device"
     productFlavors {

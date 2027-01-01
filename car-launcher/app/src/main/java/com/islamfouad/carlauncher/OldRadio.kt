@@ -21,6 +21,7 @@ import android.view.ViewConfiguration
 import android.widget.FrameLayout
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.hypot
 
 // The parts of the old radio that change: its dial with the needle, and its keys. The rest is in the picture of the room.
 
@@ -117,6 +118,8 @@ class Dial(c: Context, private val k: Float, private val marks: List<Float>, nee
     }
 }
 
+private const val HEAVY = .42f // the knob turns less than the finger, as a stiff one does
+
 /** The mark on a knob of the picture, and the finger that turns it. [turned] gets the degrees, clockwise, and whether the finger has left. */
 class TurningKnob(c: Context, private val k: Float, private val turned: (Float, Boolean) -> Unit) : View(c) {
     /** 0 is straight up. */
@@ -136,13 +139,16 @@ class TurningKnob(c: Context, private val k: Float, private val turned: (Float, 
             MotionEvent.ACTION_DOWN -> { last = bearing(e); way = 0f; isPressed = true }
             MotionEvent.ACTION_MOVE -> {
                 val now = bearing(e)
-                val by = (now - last + 540) % 360 - 180 // the short way round
+                val turn = (now - last + 540) % 360 - 180 // the short way round
                 last = now
+                // Close to the middle a small slip of the finger is a large angle.
+                if (hypot(e.x - width / 2f, e.y - height / 2f) < width * .12f) return true
+                val by = turn.coerceIn(-30f, 30f) * HEAVY
                 way += abs(by)
-                if (way > 6) turning = true
+                if (way > 4) turning = true
                 if (turning) {
                     ticks += abs(by)
-                    if (ticks > 15) { ticks = 0f; performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                    if (ticks > 12) { ticks = 0f; performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
                     turned(by, false)
                 }
             }

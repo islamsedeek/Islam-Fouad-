@@ -106,13 +106,13 @@ class RadioTest {
         turn("مقبض الصوت", 90)
         val up = audio.getStreamVolume(stream)
         assertEquals("$before $up", true, up > before)
-        turn("مقبض الصوت", -360)
+        turn("مقبض الصوت", -900)
         assertEquals(0, audio.getStreamVolume(stream))
-        turn("مقبض الصوت", 360 + 90)
+        turn("مقبض الصوت", 900)
         assertEquals(audio.getStreamMaxVolume(stream), audio.getStreamVolume(stream))
 
         val first = Stations.station
-        turn("مقبض المحطات", 180) { assertEquals(first, Stations.station) } // not before the finger leaves
+        turn("مقبض المحطات", 400) { assertEquals(first, Stations.station) } // not before the finger leaves
         val dial = views(a.window.decorView).filterIsInstance<Dial>().single()
         assertEquals(true, Stations.station != null && Stations.station != first)
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(600))
