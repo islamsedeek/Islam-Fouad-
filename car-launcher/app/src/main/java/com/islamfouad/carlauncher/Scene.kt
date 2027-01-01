@@ -35,13 +35,16 @@ class Scene(private val w: Int, private val h: Int, private val k: Float, val ta
     val lamps = lampFeet.map { (x, y) -> box(x - lampSize * 15 / 100, y, x + lampSize * 15 / 100, y + lampSize) }
 }
 
-/** How bright a flame behind glass is at [s] seconds, about 0.45 to 1: a slow breath, a quick tremble and now and then a dip. */
+/** How bright a flame behind glass is at [s] seconds, about 0.6 to 1: a slow breath, a faint tremble and now and then a small dip. */
 fun flame(s: Float): Float {
-    val breath = .07f * sin(1.3f * s) + .06f * sin(2.9f * s + 1)
-    val tremble = .08f * sin(8.3f * s + 2) + .045f * sin(13.1f * s + .5f)
-    val draught = maxOf(0f, sin(.53f * s) * sin(.91f * s + 2) - .55f) * .5f // moving air
-    return (.77f + breath + tremble - draught).coerceIn(.45f, 1f)
+    val breath = .045f * sin(1.3f * s) + .035f * sin(2.9f * s + 1)
+    val tremble = .028f * sin(8.3f * s + 2) + .014f * sin(13.1f * s + .5f)
+    val draught = maxOf(0f, sin(.53f * s) * sin(.91f * s + 2) - .55f) * .28f // moving air
+    return (.86f + breath + tremble - draught).coerceIn(.6f, 1f)
 }
+
+/** The steps of the lamps' light. At 0 they are out. */
+const val BRIGHTEST = 5
 
 /** The room. With [lights], what each lamp adds to [base], the flames burn; without, the lamps are out. */
 class Room(c: Context, private val scene: Scene, private val base: Bitmap, private val lights: List<Bitmap>) : View(c) {
@@ -53,10 +56,12 @@ class Room(c: Context, private val scene: Scene, private val base: Bitmap, priva
     private val halo = RadialGradient(0f, 0f, 1f, intArrayOf(0x90ff8a38.toInt(), 0x40ff6a1c, 0x00ff5a10), floatArrayOf(0f, .45f, 1f), Shader.TileMode.CLAMP)
     private val body = LinearGradient(0f, 0f, 0f, 1f, intArrayOf(0xa0ff9a30.toInt(), 0xffffdf90.toInt(), 0xfffffbee.toInt(), 0xffffe9a8.toInt(), 0xd0f08a30.toInt()),
         floatArrayOf(0f, .3f, .65f, .88f, 1f), Shader.TileMode.CLAMP)
+    /** From 1 to [BRIGHTEST]. */
+    var step = BRIGHTEST
     private val beat = object : Runnable {
         override fun run() {
             invalidate()
-            postDelayed(this, 55)
+            postDelayed(this, 60)
         }
     }
 
@@ -74,20 +79,20 @@ class Room(c: Context, private val scene: Scene, private val base: Bitmap, priva
         c.drawColor(0xff3a2c1f.toInt()) // only seen on screens longer than the picture
         c.drawBitmap(base, null, scene.picture, picture)
         if (lights.isEmpty()) return
-        val now = SystemClock.uptimeMillis() % 1_000_000 / 1000f * .6f // calmer than a real flame, as the driver asked
+        val now = SystemClock.uptimeMillis() % 1_000_000 / 1000f * .36f // calmer than a real flame, as the driver asked
         val times = scene.lamps.indices.map { now + it * 37.3f } // the two never move together
         lights.forEachIndexed { i, light ->
-            add.alpha = ((flame(times[i]) - .45f) / .55f * 255).toInt()
+            add.alpha = ((flame(times[i]) - .2f) / .8f * step / BRIGHTEST * 255).toInt()
             c.drawBitmap(light, null, scene.picture, add)
         }
         scene.lamps.forEachIndexed { i, l -> flameIn(c, l, times[i]) }
     }
 
     private fun flameIn(c: Canvas, l: RectF, t: Float) {
-        val f = flame(t)
+        val f = flame(t) * (.45f + .55f * step / BRIGHTEST) // a wick turned down gives a small flame
         val u = l.height() / 100
         val x = l.centerX(); val foot = l.bottom - 31.5f * u
-        val sway = (sin(2.7f * t) + .6f * sin(6.1f * t + 1)) * 1.1f * u
+        val sway = (sin(2.7f * t) + .6f * sin(6.1f * t + 1)) * .8f * u
         val wide = u * (12 + 7 * f)
         place.setScale(wide, wide * 1.25f)
         place.postTranslate(x + sway * .5f, foot - 7 * u)

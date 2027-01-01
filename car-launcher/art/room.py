@@ -1,6 +1,8 @@
 """Renders the radio's room with Blender (pip install bpy).
 
-python room.py car|tall OUT_DIR [size] [samples]
+python room.py car|tall OUT_DIR [size] [samples] [knobs]
+
+With "knobs" it renders only their strip again and puts it in the pictures already in OUT_DIR.
 
 One design pixel is 0.01 units, and the radio's front stands where the picture is exactly 1:1, so the app can lay its
 dial, columns and keys on it. Each lamp is rendered alone; the app mixes the pictures to make the light move.
@@ -67,7 +69,6 @@ plate = material("plate", (.045, .038, .032), .42, .4)
 chrome = material("chrome", (.82, .78, .72), .16, 1)
 copper = material("copper", (.72, .31, .14), .28, 1)
 ivory = material("ivory", (.84, .75, .58), .22, 0, Coat_Weight=.6)
-ink = material("ink", (.02, .01, .006), .5)
 hole = material("hole", (.02, .014, .01), .7)
 brass = textured(material("brass", (.7, .42, .14), .3, 1), (.74, .45, .15), (.36, .18, .05), 3, low=.45, high=.75, rough=(.25, .5))
 tin = material("tin", (.55, .5, .44), .3, 1)
@@ -145,13 +146,10 @@ slab("dial", DIAL, 24, -4, 10, hole)
 frame("dial trim", (DIAL[0] - 3, DIAL[1] - 3, DIAL[2] + 3, DIAL[3] + 3), 26, 6.5, -7, chrome)
 slab("speaker", SPEAKER, 12, -4, 10, hole)
 frame("speaker trim", (SPEAKER[0] - 2, SPEAKER[1] - 2, SPEAKER[2] + 2, SPEAKER[3] + 2), 14, 4, -5, copper)
-for side, (x, z) in zip((-1, 1), KNOBS):
+for x, z in KNOBS:
     at = (x * P, 0, z * P); r = (KNOB - 5) * P
     lathe("knob", [(r, 0), (r, .26), (r * .96, .31), (r * .80, .33), (0, .33)], at, copper, "y", 288, 48)
     lathe("cap", [(r * .79, .30), (r * .79, .44), (r * .77, .49), (r * .71, .525), (r * .5, .545), (0, .55)], at, ivory, "y")
-    s = r * .30 * side; y = -.556
-    v = [(at[0] - s * .7, y, at[2] - r * .34), (at[0] + s, y, at[2]), (at[0] - s * .7, y, at[2] + r * .34)]
-    add("arrow", v, [(0, 1, 2)], ink)
 
 # The lamps, standing off the wall on a hook. [u] is a hundredth of their height, as in the drawn lamp.
 away = WALL - 95
@@ -221,6 +219,11 @@ print("front corner", round(q.x * W - W / 2, 2), HALF, round(q.y * H, 2), TOP)
 for side, x, y, z, u in flames:
     q = world_to_camera_view(scene, eye, Vector((x, y, z + 32 * u))); print("wick", round(q.x * W - W / 2, 1), round(q.y * H, 1))
 
+strip = len(sys.argv) > 5 and sys.argv[5] == "knobs"
+if strip:
+    low_edge, high_edge = (KNOBS[0][1] - KNOB - 6) / H, (KNOBS[0][1] + KNOB + 6) / H
+    r.use_border = True; r.border_min_x, r.border_max_x, r.border_min_y, r.border_max_y = 0, 1, low_edge, high_edge
+    old = dict(np.load(os.path.join(out, mode + ".npz")))
 shots = {}
 for name in passes:
     for other, lights in passes.items():
@@ -230,4 +233,7 @@ for name in passes:
     im = bpy.data.images.load(r.filepath); im.colorspace_settings.name = "Linear Rec.709"
     px = np.empty(len(im.pixels), np.float32); im.pixels.foreach_get(px)
     shots[name] = px.reshape(im.size[1], im.size[0], 4)[::-1, :, :3]
+    if strip:
+        rows = len(shots[name]); top, bottom = round(rows * (1 - high_edge)) + 3, round(rows * (1 - low_edge)) - 3
+        old[name][top:bottom] = shots[name][top:bottom]; shots[name] = old[name]
 np.savez_compressed(os.path.join(out, mode + ".npz"), **shots)

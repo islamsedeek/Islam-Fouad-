@@ -325,18 +325,25 @@ class MainActivity : Activity() {
     /** Kept while the radio is open, as each change redraws the page. */
     private val roomPictures = mutableMapOf<Int, Bitmap>()
 
-    /** The wall, the shelf and the radio. A tap on either lamp lights both or puts them out. */
+    /** The wall, the shelf and the radio. The left lamp turns the light up, and the right one down until both are out. */
     private fun addRoom(scene: Scene) {
-        val lit = prefs.getBoolean("lamps", true)
+        val step = prefs.getInt("light", 4)
+        val lit = step > 0
         fun load(id: Int) = roomPictures.getOrPut(id) { BitmapFactory.decodeResource(resources, id) }
         val (dark, low, left, right) = if (scene.tall) listOf(R.drawable.room_tall_dark, R.drawable.room_tall_low, R.drawable.room_tall_left, R.drawable.room_tall_right)
         else listOf(R.drawable.room_car_dark, R.drawable.room_car_low, R.drawable.room_car_left, R.drawable.room_car_right)
-        root.addView(Room(this, scene, load(if (lit) low else dark), if (lit) listOf(load(left), load(right)) else emptyList()),
-            FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        scene.lamps.forEach { place ->
+        val room = Room(this, scene, load(if (lit) low else dark), if (lit) listOf(load(left), load(right)) else emptyList())
+        room.step = step
+        root.addView(room, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        scene.lamps.zip(listOf(1 to "زوّد النور", -1 to "قلّل النور")).forEach { (place, turn) ->
             root.addView(View(this).apply {
-                contentDescription = if (lit) "اطفي اللمبة" else "ولّع اللمبة"
-                tap { prefs.edit().putBoolean("lamps", !lit).apply(); build() }
+                contentDescription = turn.second
+                tap {
+                    val now = prefs.getInt("light", 4)
+                    val next = (now + turn.first).coerceIn(0, BRIGHTEST)
+                    prefs.edit().putInt("light", next).apply()
+                    if (now == 0 || next == 0) build() else room.step = next
+                }
             }, at(place))
         }
     }

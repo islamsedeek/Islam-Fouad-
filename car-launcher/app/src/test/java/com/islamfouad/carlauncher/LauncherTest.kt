@@ -445,7 +445,7 @@ class LauncherTest {
 
     @Test fun theFlameTremblesSoftly() {
         val f = (0..2400).map { flame(it / 20f) } // two minutes
-        assertEquals(true, f.minOrNull()!! >= .45f && f.maxOrNull()!! - f.minOrNull()!! > .25f)
+        assertEquals(true, f.minOrNull()!! >= .6f && f.maxOrNull()!! - f.minOrNull()!! > .15f)
         assertEquals(true, f.zipWithNext { a, b -> Math.abs(a - b) }.maxOrNull()!! < .12f) // never a flash
     }
 
@@ -467,6 +467,24 @@ class LauncherTest {
         assertEquals(true, highest(60) in 7..9) // 200 Hz; one step of measuring is wider than a column here
         assertEquals(true, highest(110) in 37..38) // 3 kHz
         assertEquals(0f, tap.at(500).maxOrNull()) // not decoded yet
+    }
+
+    @Test fun theLampsTurnTheLightUpAndDown() {
+        val a = start()
+        a.tap("الإذاعة")
+        fun light() = prefs.getInt("light", 4)
+        fun lamps() = views(a.content()).filterIsInstance<Room>().single().step
+        repeat(3) { a.tap("زوّد النور") }
+        assertEquals(BRIGHTEST, light()); assertEquals(BRIGHTEST, lamps())
+        a.shot("light_5")
+        repeat(4) { a.tap("قلّل النور") }
+        assertEquals(1, lamps())
+        a.shot("light_1")
+        repeat(3) { a.tap("قلّل النور") }
+        assertEquals(0, light())
+        a.shot("light_0")
+        a.tap("زوّد النور")
+        assertEquals(1, lamps())
     }
 
     @Test fun digits() = assertEquals("٣:١٥", arabicDigits("3:15"))
