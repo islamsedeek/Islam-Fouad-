@@ -74,7 +74,7 @@ class Room(c: Context, private val scene: Scene, private val base: Bitmap, priva
         c.drawColor(0xff3a2c1f.toInt()) // only seen on screens longer than the picture
         c.drawBitmap(base, null, scene.picture, picture)
         if (lights.isEmpty()) return
-        val now = SystemClock.uptimeMillis() % 1_000_000 / 1000f
+        val now = SystemClock.uptimeMillis() % 1_000_000 / 1000f * .6f // calmer than a real flame, as the driver asked
         val times = scene.lamps.indices.map { now + it * 37.3f } // the two never move together
         lights.forEachIndexed { i, light ->
             add.alpha = ((flame(times[i]) - .45f) / .55f * 255).toInt()

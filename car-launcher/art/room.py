@@ -175,10 +175,7 @@ for side, (px, pz) in zip((-1, 1), LAMPS):
     wheel = lathe("wheel", [(0, -.5 * u), (2.3 * u, -.5 * u), (2.3 * u, .5 * u), (0, .5 * u)], (0, 0, 0), brass, n=60, teeth=15)
     wheel.rotation_euler = (0, math.radians(90), 0); wheel.location = (x + 11 * u, y, z + 24.2 * u)
     rod = lathe("rod", [(.45 * u, 0), (.45 * u, 7 * u)], (0, 0, 0), brass); rod.rotation_euler = (0, math.radians(90), 0); rod.location = (x + 4.5 * u, y, z + 24.2 * u)
-    # The tin dish that throws the light back, and its arm.
-    back = (x, (WALL - 6) * P, z + 38 * u)
-    dish = lathe("dish", [(0, 0), (6 * u, .4 * u), (11 * u, 1.6 * u), (14.2 * u, 3.4 * u), (14.9 * u, 3.5 * u)], back, tin, "y")
-    dish.visible_shadow = False  # the wall behind it should glow too
+    # The arm that holds it off the wall.
     bpy.ops.mesh.primitive_cylinder_add(radius=.9 * u, depth=(WALL - away) * P, location=(x, (WALL + away) / 2 * P, z + 23.4 * u), rotation=(math.radians(90), 0, 0))
     bpy.context.object.data.materials.append(brass)
 
