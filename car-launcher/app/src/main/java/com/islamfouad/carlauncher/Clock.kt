@@ -142,7 +142,7 @@ class ClockHands(c: Context) : View(c) {
     }
 
     private fun print(c: Canvas, x: Float, y: Float, r: Float) {
-        val red = 0xffb3201f.toInt()
+        val red = 0xff860f12.toInt()
         fun line(s: String, at: Float, size: Float, face: Typeface, spread: Float) {
             paint.typeface = face
             paint.textSize = r * size

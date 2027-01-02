@@ -13,8 +13,20 @@ def screen(x):  # a soft shoulder keeps the wall behind the flames from burning 
     x = np.maximum(x, 0); x = x * (1 + x / 5) / (1 + x * .62)
     return np.where(x <= .0031308, x * 12.92, 1.055 * np.clip(x, 0, 1) ** (1 / 2.4) - .055)
 
+def silver(x):
+    """Keeps the clock's face silver in the yellow light of the lamps, with the sheen of turned metal."""
+    h, w = x.shape[:2]; scale = w / 460
+    dy, dx = np.mgrid[0:h, 0:w]; dx = dx - 230 * scale; dy = dy - (1240 - 1004) * scale
+    far = np.hypot(dx, dy) / (136 * scale); angle = np.arctan2(dy, dx)
+    inside = np.clip((1.002 - far) * 90, 0, 1)[..., None]
+    gray = x @ np.array([.30, .52, .18]); cool = np.stack([gray * 1.04, gray, gray * .93], -1)
+    sheen = 1 + .17 * np.cos(2 * (angle + .95)) * np.clip(far * 3, 0, 1) + .05 * np.cos(4 * angle + .6)
+    return x * (1 - inside) + (cool * .84 + x * .16) * (1.5 * sheen)[..., None] * inside
+
+
 def mix(source, prefix, part):
     s = np.load(source)
+    if prefix.endswith("room_clock"): s = {k: silver(v) for k, v in s.items()}
     room, left, right = s["room"] * .26, s["left"] * 2.3, s["right"] * 2.3
     low = screen(room + LOW * (left + right))
     pictures = {"dark": screen(room * 1.5), "low": low,
