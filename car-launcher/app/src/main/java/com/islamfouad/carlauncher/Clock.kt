@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.LightingColorFilter
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -26,8 +27,38 @@ fun handAngles(t: Calendar): Pair<Float, Float> {
     return (t.get(Calendar.HOUR) * 60 + minutes) / 2 to minutes * 6
 }
 
+/** The fat numbers of the owner's clock, drawn after its photos. Each is one unit high around its middle. */
+private object Numbers {
+    private fun path(draw: Path.() -> Unit) = Path().apply(draw)
+
+    private val one = path {
+        moveTo(-.21f, -.33f); lineTo(-.03f, -.5f); lineTo(.14f, -.5f); lineTo(.14f, .5f); lineTo(-.14f, .5f); lineTo(-.14f, -.24f); lineTo(-.21f, -.19f); close()
+    }
+    private val two = path {
+        moveTo(-.37f, -.16f); cubicTo(-.37f, -.39f, -.21f, -.5f, .01f, -.5f); cubicTo(.25f, -.5f, .39f, -.38f, .39f, -.19f)
+        cubicTo(.39f, -.03f, .28f, .07f, .12f, .21f); lineTo(.42f, .21f); lineTo(.42f, .5f); lineTo(-.40f, .5f); lineTo(-.40f, .26f); lineTo(0f, -.09f)
+        cubicTo(.06f, -.14f, .08f, -.17f, .08f, -.20f); cubicTo(.08f, -.25f, .05f, -.27f, .01f, -.27f); cubicTo(-.05f, -.27f, -.08f, -.23f, -.08f, -.16f); close()
+    }
+    val three = path {
+        moveTo(-.37f, -.5f); lineTo(.37f, -.5f); lineTo(.37f, -.37f); lineTo(.15f, -.13f)
+        cubicTo(.33f, -.08f, .40f, .04f, .40f, .16f); cubicTo(.40f, .38f, .22f, .5f, -.01f, .5f); cubicTo(-.21f, .5f, -.34f, .42f, -.39f, .29f)
+        lineTo(-.11f, .14f); cubicTo(-.09f, .21f, -.05f, .24f, 0f, .24f); cubicTo(.06f, .24f, .10f, .20f, .10f, .15f); cubicTo(.10f, .09f, .05f, .05f, -.04f, .05f)
+        lineTo(-.15f, .05f); lineTo(-.15f, -.08f); lineTo(.01f, -.25f); lineTo(-.37f, -.25f); close()
+    }
+    /** A disc with a small round hole, and a tail that sweeps up to the right. */
+    val six = path {
+        addCircle(0f, .12f, .385f, Path.Direction.CW)
+        op(path {
+            moveTo(-.385f, .12f); cubicTo(-.385f, -.17f, -.20f, -.41f, .10f, -.53f); lineTo(.29f, -.37f); cubicTo(.17f, -.31f, .12f, -.25f, .09f, -.16f); lineTo(0f, .12f); close()
+        }, Path.Op.UNION)
+        op(path { addCircle(.01f, .13f, .115f, Path.Direction.CW) }, Path.Op.DIFFERENCE)
+    }
+    val nine = path { addPath(six, Matrix().apply { setRotate(180f) }) }
+    val twelve = path { addPath(one, -.42f, 0f); addPath(two, .17f, 0f) }
+}
+
 /** The print on the face, as on the owner's clock, and the hands. The face fills this view. */
-class ClockHands(c: Context, private val numbers: Typeface) : View(c) {
+class ClockHands(c: Context) : View(c) {
     /** How bright the room is, 0 to 1. */
     var bright = 1f
         set(v) { field = v; invalidate() }
@@ -35,7 +66,6 @@ class ClockHands(c: Context, private val numbers: Typeface) : View(c) {
     private val bold = Typeface.create("sans-serif", Typeface.BOLD)
     private val narrow = Typeface.create("sans-serif-condensed", Typeface.NORMAL)
     private val path = Path()
-    private val box = android.graphics.Rect()
     private val beat = object : Runnable {
         override fun run() {
             invalidate()
@@ -98,15 +128,15 @@ class ClockHands(c: Context, private val numbers: Typeface) : View(c) {
             for (i in 0 until 12) if (i % 3 > 0) {
                 c.save()
                 c.rotate(i * 30f, x, y)
-                c.drawRect(x - r * .027f, y - r * .84f, x + r * .027f, y - r * .655f, paint)
+                c.drawRect(x - r * .032f, y - r * .845f, x + r * .032f, y - r * .65f, paint)
                 c.restore()
             }
-            paint.typeface = numbers
-            paint.letterSpacing = -.02f
-            paint.textSize = r * .30f
-            for ((s, dx, dy) in listOf(Triple("12", 0f, -.735f), Triple("3", .745f, 0f), Triple("6", 0f, .735f), Triple("9", -.745f, 0f))) {
-                paint.getTextBounds(s, 0, s.length, box)
-                c.drawText(s, x + r * dx, y + r * dy + box.height() / 2f, paint)
+            for ((shape, dx, dy) in listOf(Triple(Numbers.twelve, 0f, -.735f), Triple(Numbers.three, .745f, 0f), Triple(Numbers.six, 0f, .735f), Triple(Numbers.nine, -.745f, 0f))) {
+                c.save()
+                c.translate(x + r * dx, y + r * dy)
+                c.scale(r * .235f, r * .235f)
+                c.drawPath(shape, paint)
+                c.restore()
             }
         }
     }

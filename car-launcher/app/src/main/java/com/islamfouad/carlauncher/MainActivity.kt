@@ -341,7 +341,7 @@ class MainActivity : Activity() {
         root.clipChildren = false // the camera shows what lies above the stage
         if (scene != null) root.addView(stage, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         scene?.let(::addRoom)
-        val page = column().apply { setPadding(px(24), px(if (radioOnly) 2 else 16), px(24), px(20)) }
+        val page = column().apply { setPadding(px(24), px(16), px(24), px(20)) }
         page.addView(tabs(), size(MATCH_PARENT, px(60)))
         page.space(16)
         if (tall && picking != null) {
@@ -408,7 +408,7 @@ class MainActivity : Activity() {
     private val dimmed = mutableListOf<(Float) -> Unit>() // what the lamps light on the clock
 
     private fun hangClock(scene: Scene) {
-        val hands = ClockHands(this, resources.getFont(R.font.cairo_extrabold))
+        val hands = ClockHands(this)
         val pendulum = Pendulum(this, k, roomPictures.getOrPut(R.drawable.pendulum) { BitmapFactory.decodeResource(resources, R.drawable.pendulum) })
         stage.addView(pendulum, at(scene.clockWindow))
         stage.addView(hands, at(scene.clockFace))
@@ -481,10 +481,10 @@ class MainActivity : Activity() {
         val note = pickNote()
         if (note != null) addView(text(note, 26, R.font.cairo_bold), size(0, -2, 1f).apply { marginStart = px(14) })
         else addView(View(context), size(0, 1, 1f))
-        if (page != HOME && page != PRAY) { // the clock stays visible on every page
+        if (page != HOME && page != PRAY && !radioOnly) { // the clock stays visible on every page, unless one hangs on the wall
             val onWall = page == RADIO // always dim, whatever the theme
-            clock = text("", if (radioOnly) 28 else 34, R.font.cairo_extrabold, if (onWall) 0xfff4e6c8.toInt() else p.text)
-            half = text("", if (radioOnly) 20 else 24, R.font.cairo_bold, if (onWall) 0xffc9b48e.toInt() else p.muted)
+            clock = text("", 34, R.font.cairo_extrabold, if (onWall) 0xfff4e6c8.toInt() else p.text)
+            half = text("", 24, R.font.cairo_bold, if (onWall) 0xffc9b48e.toInt() else p.muted)
             addView(clock, wrap()); space(8); addView(half, wrap())
         }
     }
