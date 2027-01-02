@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>تجربة مشهد الإذاعة</title>
+<style>@font-face{font-family:Cairo;src:url(cairo_bold.ttf);font-weight:700}@font-face{font-family:Cairo;src:url(cairo_extrabold.ttf);font-weight:800}html,body{margin:0;height:100%;background:#000;overflow:hidden}#scene{position:fixed;left:0;top:0;right:0;bottom:0}</style></head>
+<body><div id="scene"></div><video id="v" playsinline hidden></video><script src="radio-scene.js"></script><script>
+// جرّب بالأسهم: يمين وشمال للمحطات، Enter للتشغيل، فوق وتحت للساعة، + و - للنور
+var v = document.getElementById("v"), list = [
+  {name: "إذاعة القرآن الكريم", short: "القرآن الكريم", url: "https://stream.radiojar.com/8s5u5tpdtwzuv"},
+  {name: "الجزيرة", url: "https://live-hls-audio-web-aja.getaj.net/VOICE-AJA/index.m3u8"},
+  {name: "BBC عربي", short: "BBC", url: "https://stream.live.vc.bbcmedia.co.uk/bbc_arabic_radio"}];
+function play(i) { scene.set({index: i, state: "connecting", message: "جاري الاتصال…"}); v.src = list[i].url; var p = v.play(); if (p) p.catch(function () { scene.set({state: "failed", message: "الإذاعة ماشتغلتش"}); }); }
+function stop() { v.pause(); v.removeAttribute("src"); scene.set({state: "off", message: ""}); }
+v.onplaying = function () { scene.set({state: "playing", message: "شغّالة دلوقتي"}); };
+var scene = RadioScene(document.getElementById("scene"), {stations: list, onTune: play, onToggle: function (i, s, on) { on ? stop() : play(i); }});
+scene.focus(true); addEventListener("resize", scene.resize);
+addEventListener("keydown", function (e) { var k = e.keyCode;
+  if (k === 37) scene.left(); else if (k === 39) scene.right(); else if (k === 13) scene.ok(); else if (k === 38) scene.clock(true); else if (k === 40) scene.clock(false); else if (e.key === "+" || e.key === "=") scene.light(1); else if (e.key === "-") scene.light(-1); });
+</script></body></html>
